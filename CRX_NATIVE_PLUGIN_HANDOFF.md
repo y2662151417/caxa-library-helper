@@ -84,7 +84,7 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 
 - 仓库：y2662151417/caxa-library-helper
 - 当前开发分支：feature/crx-native-plugin
-- 本轮文档更新前，已知该分支最近提交为 70d048f13a4b3d6e3b1d911212f704248157ce29；本交接文件提交后分支 HEAD 会再次更新。
+- 分支 HEAD 会随本轮提交继续变化；以 GitHub Desktop 当前 `feature/crx-native-plugin` 的最新提交为准，不使用历史 SHA 推断当前 HEAD。
 - 主分支：main，最近核验 HEAD 为 1485f36417753f9165f107ad961163f217bf2fac。
 - 本轮只允许在 feature/crx-native-plugin 工作，不修改 main。
 
@@ -96,6 +96,11 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 78a8d62d17af783e664428af1fbe730b50d2c04e：同步 CAHELP 命令说明和运行日志标签。
 - d23358f527f8438b4209d35b2733c3db8b744200：更新开发阶段说明，记录 B 架构和原生实体接口。
 - 70d048f13a4b3d6e3b1d911212f704248157ce29：更新插件 README 和安全测试步骤。
+- 4678837392e1e61c38b15a3063ef876d4e6e9213：显式包含 stdio 并显示选择集预检读取失败数。
+- 805cc1f8e35cdfced6e02dd4a7769e7cef29ab60：Debug/Release 统一 v143，Windows SDK 固定为 10.0.22621.0。
+- 267552159b9492f4cabbc50dc03bf9e6698a00f8：显式包含 dbmain.h。
+- f1d10e082aa1ad1b99d22c13c148e64cb179bc74：同步 README 的 v143 编译要求和写操作安全边界。
+- 473221c7c0149f6a1dd0f7642d2023a75c42655e：记录本轮 SDK 头文件审查和工程配置修正。
 
 ### 3.3 工程目录与本地工作区
 
@@ -117,7 +122,7 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 ## 5. 下一轮建议执行顺序
 
 1. GitHub Desktop 确认当前分支为 feature/crx-native-plugin，点击 Fetch origin → Pull origin。
-2. Visual Studio 打开完整路径 E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln，选择 Release | x64，执行“生成 → 重新生成解决方案”。
+2. Visual Studio 打开完整路径 E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln，选择 Release | x64（工程已指定 v143 + Windows SDK 10.0.22621.0），执行“生成 → 重新生成解决方案”。
 3. 成功后确认新文件：E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\build\\x64\\Release\\CAXAHelper.crx。卸载旧版插件或重启 CAXA，再加载新 CRX。
 4. 在现有单直线测试图运行 CAENTITIES，确认类型、图层名称、颜色索引、线型名称和线宽。
 5. 运行 CASELECT，选择同一条直线，确认选择集总数、成功打开实体数和读取失败数。
@@ -725,3 +730,35 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 上述检查只是源码结构和 SDK 导入符号检查，不等于 MSVC 编译或 CAXA 运行通过。
 - 本轮开始前开发分支 HEAD 为 fbfa4a52ca6f6d998c368c13c1175dfc0e36c6e5；本日志提交后 HEAD 再次更新。
 - 当前剩余关键风险：CRX 代码仍需用户本机 Release|x64 编译；CAENTITIES 的直接 ObjectId 读取、CASELECT 选择集和 CASETBYLAYER 写入/回滚均需 CAXA 2024 实机验证。首次写操作必须在自制临时图中进行。
+
+
+### 2026-11-30｜续接 SDK 头文件审查并修正工程构建配置
+
+#### 头文件和官方样例核对
+- 重新读取 SDK 压缩包中的 CRX/Inc 原始头文件。StdAfx.h 未直接包含 dbmain.h；dbsymtb.h 自身包含 dbmain.h，因此此前类型声明可通过传递包含获得。
+- 为明确源文件直接依赖，在 CrxEntryPoint.cpp 显式增加 dbmain.h；并显式包含 stdio.h，为 sprintf_s 提供直接声明。
+- dbmain.h 核对了 CRxDbEntity 的 colorIndex/layerId/linetypeId/lineWeight 读取接口、setColor/setColorIndex/setLayer/setLinetype/setLineWeight 修改接口，以及 crxdbOpenCRxDbEntity/crxdbOpenObject/crxdbGetObjectId。
+- dbsymtb.h 核对 CRxDbLayerTable::has(const CxCHAR*)、图层/线型记录类、符号表记录 getName(CxCHAR*&)。
+- crxedcds.h 核对选择集与输入函数声明；Chapter05 SelectionSet 官方样例与 CASELECT/CASETBYLAYER 的调用顺序一致。
+- Chapter04 OperateLayer 官方示例确认：按 ObjectId 调用 crxdbOpenObject 打开线型记录，getName 返回的 CxCHAR* 使用 free() 释放。
+- LineWeight 枚举在 SDK 中定义 ByLayer=-1、ByBlock=-2、ByLwDefault=-3，具体数值以 1/100 mm 为单位；当前格式化换算与头文件注释一致。
+
+#### 源码与项目配置更新
+- CrxEntryPoint.cpp 显示 CASETBYLAYER 预检无法读取的对象数量，避免只显示匹配数而隐藏不可读对象。
+- CAXAHelper.vcxproj 原先 Debug 为 v143、Release 为 v142，WindowsTargetPlatformVersion 为 10.0。根据用户此前确认的 VS2022 本机环境，现统一 Debug/Release 为 v143，并固定 Windows SDK 10.0.22621.0。
+- 不修改 SDK Include/Lib 路径、MFC 动态链接、运行库和输出目录。
+- README 已同步 v143/SDK 版本要求，并修正“当前命令仅只读”的过期说明：CASETBYLAYER 是写操作，首次只能在临时图/副本测试。
+- 写操作失败后的恢复是逐属性补偿恢复尝试，不是已经验证的数据库事务，也不保证所有异常情况下都能完全恢复。
+
+#### 本轮提交
+- 4678837392e1e61c38b15a3063ef876d4e6e9213：stdio 声明与预检失败数显示。
+- 805cc1f8e35cdfced6e02dd4a7769e7cef29ab60：VS2022 v143 与 Windows SDK 10.0.22621.0。
+- 267552159b9492f4cabbc50dc03bf9e6698a00f8：显式 dbmain.h。
+- f1d10e082aa1ad1b99d22c13c148e64cb179bc74：README 编译配置和安全边界。
+- 473221c7c0149f6a1dd0f7642d2023a75c42655e：开发阶段说明更新。
+
+#### 验证状态
+- SDK 头文件签名和官方示例调用方式已静态核对；项目 XML 已更新。
+- 仍未执行用户本机 MSVC Release|x64 编译，未加载 CAXA 2024 实测。下一步先同步远程分支，再集中编译；编译通过后先测 CAENTITIES 和 CASELECT，最后仅在自制临时图测试 CASETBYLAYER。
+- 当前远程提交不等于用户本地已同步；用户需在 GitHub Desktop 对 feature/crx-native-plugin 执行 Fetch origin → Pull origin。
+
