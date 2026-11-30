@@ -15,7 +15,7 @@ static void CmdCAHelp()
     crxutPrintf(_T("\nCAHELP      - 显示助手命令说明"));
     crxutPrintf(_T("\nCAINFO      - 读取当前图纸名称和完整路径"));
     crxutPrintf(_T("\nCALAYERS    - 读取当前图纸的图层名称和颜色索引"));
-    crxutPrintf(_T("\nCAENTITIES  - 只读统计模型空间实体数量及前30个实体类型"));
+    crxutPrintf(_T("\nCAENTITIES  - 只读统计实体类型、图层、颜色索引、线型和线宽"));
     crxutPrintf(_T("\n当前版本仅执行读取操作，不修改图纸。"));
     crxutPrintf(_T("\n=============================="));
 }
@@ -201,11 +201,113 @@ static void CAEntitiesShowMessage(const CxCHAR* resultText)
 // block-table, model-space and iterator sequence. No layer/linetype mapping
 // and no entity property APIs are used in this diagnostic build.
 // -----------------------------------------------------------------------------
+// Convert the SDK's narrow runtime class identifier (ASCII class name)
+// into the Unicode CString used by this project. The localized name() value is
+// intentionally not used as the canonical class identifier.
+static CString CAAsciiClassNameToCString(const char* pName)
+{
+    CString result;
+    if (pName == NULL)
+    {
+        return result;
+    }
+
+    for (int i = 0; pName[i] != '\0'; ++i)
+    {
+        result += static_cast<TCHAR>(static_cast<unsigned char>(pName[i]));
+    }
+    return result;
+}
+
+// Resolve a symbol-table record name by object ID. The SDK base iterator
+// supports seek(CRxDbObjectId), so this serves both layer and linetype tables.
+static CString CAReadSymbolNameById(
+    CRxDbSymbolTable* pTable,
+    const CRxDbObjectId& objectId,
+    LPCTSTR fallbackText)
+{
+    CString result = fallbackText;
+    if (pTable == NULL)
+    {
+        return result;
+    }
+
+    CRxDbSymbolTableIterator* pIter = NULL;
+    CDraft::ErrorStatus status = pTable->newIterator(pIter, true, true);
+    if (status != CDraft::eOk || pIter == NULL)
+    {
+        if (pIter != NULL)
+        {
+            delete pIter;
+        }
+        return result;
+    }
+
+    status = pIter->seek(objectId);
+    if (status == CDraft::eOk)
+    {
+        CRxDbSymbolTableRecord* pRecord = NULL;
+        status = pIter->getRecord(pRecord, CRxDb::kForRead);
+        if (status == CDraft::eOk && pRecord != NULL)
+        {
+            CxCHAR* pName = NULL;
+            status = pRecord->getName(pName);
+            if (status == CDraft::eOk && pName != NULL && pName[0] != 0)
+            {
+                result = pName;
+            }
+            if (pName != NULL)
+            {
+                free(pName);
+            }
+            pRecord->close();
+        }
+        else if (pRecord != NULL)
+        {
+            pRecord->close();
+        }
+    }
+
+    delete pIter;
+    return result;
+}
+
+static CString CAFormatEntityLineWeight(CRxDb::LineWeight lineWeight)
+{
+    const int rawValue = static_cast<int>(lineWeight);
+    CString result;
+
+    switch (rawValue)
+    {
+    case CRxDb::kLnWtByLayer:
+        result = _T("随层（ByLayer）");
+        break;
+    case CRxDb::kLnWtByBlock:
+        result = _T("随块（ByBlock）");
+        break;
+    case CRxDb::kLnWtByLwDefault:
+        result = _T("默认（ByLwDefault）");
+        break;
+    default:
+        if (rawValue >= 0)
+        {
+            result.Format(_T("%d（%.2f mm）"), rawValue, rawValue / 100.0);
+        }
+        else
+        {
+            result.Format(_T("未知（%d）"), rawValue);
+        }
+        break;
+    }
+
+    return result;
+}
+
 static void CmdCAEntities()
 {
-    CAEntitiesWriteLog("----- CAENTITIES diagnostic run -----");
+    CAEntitiesWriteLog("----- CAENTITIES read-only scan -----");
     CAEntitiesWriteLog("Stage 0: command entered");
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
+    crxutPrintf(_T("\n[CAENTITIES] 开始只读扫描。"));
 
     CRxDbHostApplicationServices* pServices = crxdbHostApplicationServices();
     if (pServices == NULL)
@@ -223,53 +325,39 @@ static void CmdCAEntities()
         return;
     }
     CAEntitiesWriteLog("Stage 1: working database acquired");
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
 
     CRxDbBlockTable* pBlockTable = NULL;
-    CAEntitiesWriteLog("Stage 2: before getBlockTable");
     CDraft::ErrorStatus status =
         pDatabase->getBlockTable(pBlockTable, CRxDb::kForRead);
-    CAEntitiesWriteStatus("Stage 2: getBlockTable status", static_cast<int>(status));
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
-        static_cast<int>(status));
-
+    CAEntitiesWriteStatus("getBlockTable status", static_cast<int>(status));
     if (status != CDraft::eOk || pBlockTable == NULL)
     {
         if (pBlockTable != NULL)
         {
             pBlockTable->close();
         }
-        CAEntitiesShowMessage(_T("失败：无法读取块表。请查看诊断日志中的最后阶段。"));
+        CAEntitiesShowMessage(_T("失败：无法读取块表。请查看诊断日志。"));
         return;
     }
 
     CRxDbBlockTableRecord* pModelSpace = NULL;
-    CAEntitiesWriteLog("Stage 3: before opening model space");
     status = pBlockTable->getAt(
         CRXDB_MODEL_SPACE, pModelSpace, CRxDb::kForRead);
     pBlockTable->close();
-    CAEntitiesWriteStatus("Stage 3: model space getAt status", static_cast<int>(status));
-
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
-        static_cast<int>(status));
-
+    CAEntitiesWriteStatus("model space getAt status", static_cast<int>(status));
     if (status != CDraft::eOk || pModelSpace == NULL)
     {
         if (pModelSpace != NULL)
         {
             pModelSpace->close();
         }
-        CAEntitiesShowMessage(_T("失败：无法打开模型空间。请查看诊断日志中的最后阶段。"));
+        CAEntitiesShowMessage(_T("失败：无法打开模型空间。请查看诊断日志。"));
         return;
     }
 
     CRxDbBlockTableRecordIterator* pEntityIter = NULL;
-    CAEntitiesWriteLog("Stage 4: before creating model space iterator");
     status = pModelSpace->newIterator(pEntityIter, true, true);
-    CAEntitiesWriteStatus("Stage 4: newIterator status", static_cast<int>(status));
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
-        static_cast<int>(status));
-
+    CAEntitiesWriteStatus("newIterator status", static_cast<int>(status));
     if (status != CDraft::eOk || pEntityIter == NULL)
     {
         if (pEntityIter != NULL)
@@ -277,18 +365,48 @@ static void CmdCAEntities()
             delete pEntityIter;
         }
         pModelSpace->close();
-        CAEntitiesShowMessage(_T("失败：无法创建实体遍历器。请查看诊断日志中的最后阶段。"));
+        CAEntitiesShowMessage(_T("失败：无法创建实体遍历器。请查看诊断日志。"));
         return;
+    }
+
+    // Open both symbol tables once for read. If one cannot be opened, entity
+    // counting continues and only that property is reported as unavailable.
+    CRxDbSymbolTable* pLayerTable = NULL;
+    const CDraft::ErrorStatus layerTableStatus =
+        pDatabase->getLayerTable(pLayerTable, CRxDb::kForRead);
+    CAEntitiesWriteStatus("getLayerTable status", static_cast<int>(layerTableStatus));
+    if (layerTableStatus != CDraft::eOk)
+    {
+        if (pLayerTable != NULL)
+        {
+            pLayerTable->close();
+        }
+        pLayerTable = NULL;
+    }
+
+    CRxDbSymbolTable* pLinetypeTable = NULL;
+    const CDraft::ErrorStatus linetypeTableStatus =
+        pDatabase->getLinetypeTable(pLinetypeTable, CRxDb::kForRead);
+    CAEntitiesWriteStatus("getLinetypeTable status", static_cast<int>(linetypeTableStatus));
+    if (linetypeTableStatus != CDraft::eOk)
+    {
+        if (pLinetypeTable != NULL)
+        {
+            pLinetypeTable->close();
+        }
+        pLinetypeTable = NULL;
     }
 
     int entityCount = 0;
     int unreadableCount = 0;
     int runtimeTypeReadCount = 0;
     int unknownTypeCount = 0;
-    const int maxRuntimeTypeDetails = 30;
-    CString entityTypeDetails;
+    int layerNameReadCount = 0;
+    int linetypeNameReadCount = 0;
+    const int maxEntityDetails = 30;
+    CString entityDetails;
 
-    CAEntitiesWriteLog("Stage 4 complete: iterator created; entering entity loop");
+    CAEntitiesWriteLog("Stage 4 complete: entering entity loop");
 
     while (!pEntityIter->done())
     {
@@ -299,67 +417,65 @@ static void CmdCAEntities()
         {
             ++entityCount;
 
-            // Limit RTTI inspection to the first 30 successfully opened entities.
-            // The entity remains open while isA() and CRxClass::name() are queried.
-            if (entityCount <= maxRuntimeTypeDetails)
+            if (entityCount <= maxEntityDetails)
             {
-                CAEntitiesWriteStatus("Runtime type lookup begins for entity", entityCount);
-
+                // Use the canonical narrow class identifier. The localized
+                // CRxClass::name() display string was malformed in the live test.
+                CAEntitiesWriteStatus("Runtime class lookup begins", entityCount);
                 CRxClass* pRuntimeClass = pEntity->isA();
-                CAEntitiesWriteLog("Runtime type lookup: CRxObject::isA returned");
+                CAEntitiesWriteLog("CRxObject::isA returned");
 
-                const CxCHAR* pTypeName = NULL;
-                if (pRuntimeClass != NULL)
+                const char* pClassIdentifier =
+                    (pRuntimeClass != NULL) ? pRuntimeClass->m_lpszClassName : NULL;
+                CString className = CAAsciiClassNameToCString(pClassIdentifier);
+
+                if (!className.IsEmpty())
                 {
-                    CAEntitiesWriteLog("Runtime type lookup: before CRxClass::name");
-                    pTypeName = pRuntimeClass->name();
-                    CAEntitiesWriteLog("Runtime type lookup: CRxClass::name returned");
-                }
-
-                if (pTypeName != NULL && pTypeName[0] != 0)
-                {
-                    CString typeLine;
-                    typeLine.Format(_T("%d. %s"), entityCount, pTypeName);
-
-                    if (!entityTypeDetails.IsEmpty())
-                    {
-                        entityTypeDetails += _T("\n");
-                    }
-                    entityTypeDetails += typeLine;
                     ++runtimeTypeReadCount;
-
-                    crxutPrintf(_T("\n实体 %d 类型：%s"), entityCount, pTypeName);
                 }
                 else
                 {
-                    CString typeLine;
-                    typeLine.Format(_T("%d. (无法识别类型)"), entityCount);
-
-                    if (!entityTypeDetails.IsEmpty())
-                    {
-                        entityTypeDetails += _T("\n");
-                    }
-                    entityTypeDetails += typeLine;
                     ++unknownTypeCount;
-
-                    crxutPrintf(_T("\n实体 %d 类型：无法识别"), entityCount);
+                    className = _T("(无法识别)");
                 }
 
-                // m_lpszClassName is the SDK's narrow class identifier; keep it
-                // in the diagnostic log for post-run or post-crash review.
-                char typeLogLine[256] = { 0 };
-                if (pRuntimeClass != NULL && pRuntimeClass->m_lpszClassName != NULL)
+                CString layerName = CAReadSymbolNameById(
+                    pLayerTable, pEntity->layerId(), _T("(无法读取图层)"));
+                if (layerName != _T("(无法读取图层)"))
                 {
-                    sprintf_s(typeLogLine, sizeof(typeLogLine),
-                        "Entity %d runtime class: %s",
-                        entityCount, pRuntimeClass->m_lpszClassName);
+                    ++layerNameReadCount;
                 }
-                else
+
+                CString linetypeName = CAReadSymbolNameById(
+                    pLinetypeTable, pEntity->linetypeId(), _T("(无法读取线型)"));
+                if (linetypeName != _T("(无法读取线型)"))
                 {
-                    sprintf_s(typeLogLine, sizeof(typeLogLine),
-                        "Entity %d runtime class: <unknown>", entityCount);
+                    ++linetypeNameReadCount;
                 }
-                CAEntitiesWriteLog(typeLogLine);
+
+                // Only the exported raw color index is read. Do not infer
+                // TrueColor or ByLayer/ByBlock from this value.
+                const int colorIndex = static_cast<int>(pEntity->colorIndex());
+                const CString lineWeightText =
+                    CAFormatEntityLineWeight(pEntity->lineWeight());
+
+                CString detailLine;
+                detailLine.Format(
+                    _T("%d. 类型：%s；图层：%s；颜色索引：%d；线型：%s；线宽：%s"),
+                    entityCount,
+                    (LPCTSTR)className,
+                    (LPCTSTR)layerName,
+                    colorIndex,
+                    (LPCTSTR)linetypeName,
+                    (LPCTSTR)lineWeightText);
+
+                if (!entityDetails.IsEmpty())
+                {
+                    entityDetails += _T("\n");
+                }
+                entityDetails += detailLine;
+
+                CAEntitiesWriteLog("Read entity runtime class, layer, color index, linetype and lineweight");
             }
         }
         else
@@ -378,41 +494,44 @@ static void CmdCAEntities()
     delete pEntityIter;
     pModelSpace->close();
 
+    if (pLayerTable != NULL)
+    {
+        pLayerTable->close();
+    }
+    if (pLinetypeTable != NULL)
+    {
+        pLinetypeTable->close();
+    }
+
     CAEntitiesWriteLog("Stage 5: entity loop completed");
     CAEntitiesWriteStatus("Final entity count", entityCount);
     CAEntitiesWriteStatus("Final unreadable count", unreadableCount);
-    CAEntitiesWriteStatus("Runtime type names read", runtimeTypeReadCount);
-    CAEntitiesWriteStatus("Runtime type names unavailable", unknownTypeCount);
-    CAEntitiesWriteStatus(
-        "Entities beyond the first 30 without expanded type details",
-        (entityCount > maxRuntimeTypeDetails)
-            ? entityCount - maxRuntimeTypeDetails
-            : 0);
+    CAEntitiesWriteStatus("Runtime class identifiers read", runtimeTypeReadCount);
+    CAEntitiesWriteStatus("Runtime class identifiers unavailable", unknownTypeCount);
+    CAEntitiesWriteStatus("Layer names read", layerNameReadCount);
+    CAEntitiesWriteStatus("Linetype names read", linetypeNameReadCount);
 
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
-    crxutPrintf(_T("\n模型空间实体总数：%d"), entityCount);
-    crxutPrintf(_T("\n读取失败数量：%d"), unreadableCount);
-    crxutPrintf(_T("\n前30个实体中成功读取类型：%d"), runtimeTypeReadCount);
-    crxutPrintf(_T("\n前30个实体中无法识别类型：%d"), unknownTypeCount);
-    crxutPrintf(_T("\n本命令只读取实体运行时类型，不修改图纸。"));
-
-    CString typeDetailsForMessage = entityTypeDetails;
-    if (typeDetailsForMessage.IsEmpty())
+    CString detailsForMessage = entityDetails;
+    if (detailsForMessage.IsEmpty())
     {
-        typeDetailsForMessage = _T("(当前模型空间没有可显示的实体类型。)");
+        detailsForMessage = _T("(当前模型空间没有可显示的实体。)");
     }
 
     CString resultText;
     resultText.Format(
         _T("执行完成。\n模型空间实体总数：%d\n读取失败数量：%d"
-           "\n前30个实体中成功读取类型：%d\n前30个实体中无法识别类型：%d"
-           "\n\n实体运行时类型（最多显示前30个）：\n%s"
-           "\n\n本命令仅读取实体运行时类型，没有修改图纸。"),
+           "\n类型标识读取成功：%d；无法识别：%d"
+           "\n图层名称读取成功：%d；线型名称读取成功：%d"
+           "\n\n实体属性（最多显示前30个）：\n%s"
+           "\n\n本命令仅读取实体属性，没有修改图纸。"),
         entityCount,
         unreadableCount,
         runtimeTypeReadCount,
         unknownTypeCount,
-        (LPCTSTR)typeDetailsForMessage);
+        layerNameReadCount,
+        linetypeNameReadCount,
+        (LPCTSTR)detailsForMessage);
+
     CAEntitiesShowMessage(resultText);
 }
 // -----------------------------------------------------------------------------

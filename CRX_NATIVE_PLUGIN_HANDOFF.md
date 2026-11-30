@@ -33,18 +33,19 @@
 | `CAHELP` | 输出插件命令说明，列出当前命令 | 只读 |
 | `CAINFO` | 读取当前活动图纸标题和完整路径 | 只读 |
 | `CALAYERS` | 遍历当前图纸图层表，输出图层名称和颜色索引 | 只读 |
-| `CAENTITIES` | 只读统计模型空间实体数量，并读取前 30 个成功打开实体的运行时类型名称；写入阶段日志并弹出结果窗口 | 只读 |
+| `CAENTITIES` | 统计模型空间实体数量，并读取前 30 个实体的类型标识、图层名称、颜色索引、线型名称和线宽；写入阶段日志并弹出结果窗口 | 只读 |
 
-代码使用 `AcRxArxApp` 作为应用入口，通过 `crxedRegCmds->addCommand` 注册命令。CAENTITIES 使用 SDK 原生运行时类接口：实体 `CRxObject::isA()` → `CRxClass::name()`。所有实体仍使用 `CRxDb::kForRead` 打开；超过前 30 个成功读取实体只计数，不查询类型。
+CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject::isA() -> CRxClass::m_lpszClassName`；图层/线型名称通过对象 ID 和只读符号表迭代器定位；颜色读取使用 `CRxDbEntity::colorIndex()`；线宽读取使用 `CRxDbEntity::lineWeight()`。每项展开属性最多前 30 个实体，其余只计数。
 
 **当前验证状态（截至 2026-11-30）：**
-- Release|x64：上一轮用户本机重新生成成功，1 个项目成功、0 失败、0 跳过；本轮新增运行时类型代码尚未编译。
-- CAENTITIES 最小实体迭代：用户已在空白图纸实测 0 个实体、0 个读取失败；在单直线图纸实测 1 个实体、0 个读取失败，证明真实实体 `getEntity()` 路径成功。
-- **运行时类型读取：源码已加入，待验证。** 已从用户上传的 SDK 头文件和导入库核实 `CRxObject::isA`、`CRxClass::name` 及直线/圆/圆弧类的 `isA` 导入符号；尚无本轮 Windows 编译和 CAXA 实机结果。
-- 当前不读取实体图层、颜色、线型或线宽；这些属性扫描尚未恢复。
+- Release|x64：上一轮用户本机重新生成成功；最新本轮属性扩展源码尚未编译。
+- CAENTITIES 最小实体迭代：用户已在空白图纸实测 0 个实体、0 个读取失败；单直线图纸实测 1 个实体、0 个读取失败。
+- 首轮运行时类型调用：用户实测类型读取计数 1，但 `CRxClass::name()` 显示异常字符串；已改用 SDK 公开窄字符字段 `m_lpszClassName`，待再次实测。
+- 图层名称、颜色索引、线型名称、线宽：本轮已加入源码并完成头文件/导入库静态核对，尚未编译、尚未实机验证。
+- 当前仍只扫描模型空间；不递归块定义内部实体，不扫描布局空间；不读取真彩色 RGB 和线型比例。
 - 当前不具备颜色归层、实体修改、视图成块、属性写入和图库入库能力。
 
-可见入口文件为 `crx-native-plugin/src/CrxEntryPoint.cpp`。CRX 开发只在 `feature/crx-native-plugin` 分支进行；不要合并到 `main`。编译通过、命令注册、实体迭代、运行时类型读取和后续属性读取是不同验证层级，必须分别记录。
+可见入口文件为 `crx-native-plugin/src/CrxEntryPoint.cpp`。CRX 开发只在 `feature/crx-native-plugin` 分支进行；不要合并到 `main`。编译通过、实体迭代、类型标识、各项属性读取和写操作是不同验证层级，必须分别记录。
 
 ## 3. Git 与远程仓库状态（2026-11-27）
 
@@ -120,13 +121,13 @@
 
 ## 5. 下一轮建议执行顺序
 
-1. **验证本轮运行时类型读取代码：** 先 Fetch/Pull `feature/crx-native-plugin`，在 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln` 的 `Release | x64` 下重新生成；成功后重新加载 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx`。
-2. 在之前那张只有一条简单直线的测试图中运行一次 `CAENTITIES`。预期实体总数 1、读取失败 0、类型列表显示一项直线类名（预计 `CRxDbLine`，以实机结果为准）。本轮不要求用户添加其他实体。
-3. 若编译报错，提供完整错误列表/输出窗口；若 CAXA 闪退，停止重试并读取 `%TEMP%\CAXAHelper_CAENTITIES.log` 最后几行。不要通过继续叠加 API 来掩盖问题。
-4. **类型读取通过后再扩展图层属性：** 每轮只增加一种属性，先核对 SDK 声明和导入库符号，再本机编译、CAXA 实测。颜色、线型、线宽仍分开处理。
-5. **保持范围约束：** 当前只扫描模型空间，不递归块定义内部对象、不扫描布局空间；未明确验证前不扩展范围。
-6. **写操作暂缓：** 只读属性读取稳定后，才另行讨论选择集、图层修改、删除重线、块创建和属性写入。任何写操作必须先明确作用范围、预览/确认、撤销/恢复策略和失败处理，并只在图纸副本测试。
-7. **阶段归档：** 每次实质性操作更新本文件和 `crx-native-plugin/docs/开发阶段说明.txt`，记录修改、构建、实测证据、剩余风险；用户确认当前阶段后再进入下一阶段。
+1. **先验证本轮合并的只读属性读取：** Fetch/Pull `feature/crx-native-plugin`，Visual Studio 打开 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln`，选择 `Release | x64`，重新生成解决方案。
+2. 重新加载 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx`。卸载旧版或重启 CAXA，避免旧模块驻留。
+3. 在现有单直线测试图中运行一次 `CAENTITIES`。核对类型是否显示 `CRxDbLine)，以及图层、颜色索引、线型、线宽是否合理。无需另画新图。
+4. 若编译报错，提供完整错误列表和输出窗口；若 CAXA 闪退，停止重试，检查 `%TEMP%\CAXAHelper_CAENTITIES.log` 最后几行。
+5. 本轮四项属性通过后，再核对是否有可靠导出符号支持真彩色/颜色模式及线型比例；不使用未导出 API。
+6. 只读属性稳定后，再进入选择集、图层修改、删除重线、块创建和属性写入。任何写操作必须明确作用范围、预览/确认、撤销/恢复策略和失败处理，并只在图纸副本测试。
+7. 每次实质性操作更新本文件和 `crx-native-plugin/docs/开发阶段说明.txt`，记录修改、构建、实测证据与剩余风险；不把源码完成等同于实机通过。
 
 ## 6. 后续协作硬规则
 
@@ -587,3 +588,12 @@
 - 当前只完成 SDK 静态核对与源码修改，**尚未由用户本机编译，尚未在 CAXA 2024 实机验证**。
 - 下一步：用户 Fetch/Pull 后，以 `Release | x64` 重新生成；加载 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx`；在现有单直线测试图中运行 CAENTITIES。预期类型名为 `CRxDbLine`，但以实际返回值为准。
 - 本轮仅改动 CRX 入口源码和两份开发文档；未改项目配置、`main` 分支或用户本地文件。
+
+
+### 2026-11-30｜修正运行时类标识并扩展四项只读实体属性
+
+- 根据用户实测，上一轮 `CRxClass::name()` 返回值在消息框显示异常字符串。核对 SDK 后改用 `CRxClass::m_lpszClassName` 作为规范窄字符类标识。
+- 新增图层名称、颜色索引、线型名称、线宽读取；所有实体和符号表记录只读打开。
+- SDK 头文件及 CrxDb.lib 对应导入符号已核对；不使用未导出的实体 color()，不加入未找到导入符号的 linetypeScale()。
+- 最新源码尚未由用户本机编译，尚未在 CAXA 2024 实测。
+- 下一步：用户同步最新 `feature/crx-native-plugin`，以 Release|x64 重新生成，在现有单直线测试图运行 CAENTITIES。不要更换测试图或添加新图元。

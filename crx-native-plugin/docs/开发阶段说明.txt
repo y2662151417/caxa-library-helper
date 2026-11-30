@@ -12,18 +12,18 @@ CAXA 助手开发阶段（按顺序实施）
 - 只读读取当前图纸和图层信息。
 - 用户反馈三个命令均有响应；完整命令历史和输出尚未留存，因此本阶段输出准确性仍待复核。
 
-阶段 2：图层与实体特性（运行时类型读取源码已加入，待本机编译与实测）
-- 当前 CAENTITIES 在最小只读实体计数基础上，新增第一项实体属性：运行时类型名称。通过实体基类 CRxObject 的 isA() 取得 CRxClass，再调用 CRxClass::name() 取得 CxCHAR 类型名称。
-- 为控制风险，只对前 30 个成功读取的模型空间实体调用运行时类型 API；其余实体继续计数，不读取类型。每个实体仍以 CRxDb::kForRead 打开，完成类型读取后 close()；不调用任何 set*/erase 方法。
-- 输出包括实体总数、读取失败数、前 30 个实体类型名称、类型名称无法识别数量；结果消息框保留完整列表，临时日志记录 isA()/name() 调用前后的阶段信息及 SDK 类标识。
-- SDK 依据（用户上传 CRX(1).zip，已解压核对）：CRX/Inc/dbmain.h 中 CRxDbEntity 声明 CRX_DECLARE_DYNAMIC；CRX/Inc/rxobject.h 声明 CRxObject::isA()；CRX/Inc/rxclass.h 声明 CRxClass::name() 并定义公开的 m_lpszClassName；CRX/Inc/crxChar.h 定义 CxCHAR 为 wchar_t。
-- 导入库静态符号核对：CRX/Lib/Crx.lib 含 CRxObject::isA 与 CRxClass::name；CRX/Lib/CrxDb.lib 含 CRxDbEntity::isA、CRxDbLine::isA、CRxDbCircle::isA、CRxDbArc::isA。该核对降低了再次遇到“头文件声明存在但导入库未导出”类链接错误的风险，但不替代用户本机实际编译。
-- 运行时类型名称预计按 SDK 类名输出，例如直线类的运行时类标识为 CRxDbLine；实际 CAXA 2024 返回值仍须实机确认。
-- 当前仍只扫描模型空间；不递归块定义内部实体，不扫描布局空间。
-- 当前版本仍为只读，不改变实体、图层或图纸。
-- 编译状态：本轮仅提交源码，尚未由用户本机 Visual Studio Release|x64 编译；不能标记为构建通过。
-- 实机状态：待用户加载本轮新 CRX 后，在原有单直线测试图中运行 CAENTITIES；预期实体总数 1、读取失败 0，类型列表显示一项直线运行时类名。若闪退，停止重试并检查消息框/日志。
-- 本轮通过后再考虑加入图层读取；不得同时加入颜色、线型、线宽或修改功能。
+阶段 2：图层与实体特性（类型标识及四项实体属性读取源码已加入，待本机编译与实测）
+- CAENTITIES 仍只扫描当前图纸模型空间；实体均以 CRxDb::kForRead 打开，读取后 close()，不修改图纸。
+- 类型标识：通过 CRxObject::isA() 取得 CRxClass，显示其公开窄字符字段 m_lpszClassName。用户首次实测中 CRxClass::name() 返回的显示字符串出现乱码，因此不再将 name() 当作规范类标识；m_lpszClassName 是 SDK 头文件公开的 LPCSTR 类标识字段，预期直线类显示 CRxDbLine。
+- 新增属性读取：实体图层名称（layerId + 图层符号表只读迭代器 seek/getRecord/getName）、颜色索引（CRxDbEntity::colorIndex）、线型名称（linetypeId + 线型符号表只读迭代器 seek/getRecord/getName）、线宽（CRxDbEntity::lineWeight）。
+- 图层和线型名称通过 CRxDbSymbolTableIterator 按对象 ID 定位记录，读取 CRxDbSymbolTableRecord::getName；名称缓冲区按现有 CALAYERS 已使用的 free() 方式释放。图层表、线型表只读打开一次，完成扫描后 close()。
+- 颜色只显示 SDK 导出的 colorIndex 原始值；不调用未在 CrxDb.lib 中导出的 CRxDbEntity::color()，不根据颜色索引推断 TrueColor 或 ByLayer/ByBlock。
+- 线宽枚举依据 CRX/Inc/crxdb.h：kLnWtByLayer=-1、kLnWtByBlock=-2、kLnWtByLwDefault=-3；非负值按百分之一毫米转换显示。没有加入未在 CrxDb.lib 中找到导出符号的 linetypeScale()。
+- SDK 静态核对（用户上传 CRX(1).zip）：dbmain.h 声明 CRxDbEntity::layerId、linetypeId、colorIndex、lineWeight；CrxDb.lib 存在相应导入符号；dbmain.h 声明 CRxDbDatabase::getLayerTable/getLinetypeTable；dbsymtb.h 声明 CRxDbSymbolTable::newIterator、CRxDbSymbolTableIterator::seek/getRecord、CRxDbSymbolTableRecord::getName；CrxDb.lib 存在相应导入符号。
+- 为控制单次运行量，仍只对前 30 个成功读取的实体展开属性，其余实体只计数。
+- 当前未读取线型比例；未读取真彩色 RGB；不扫描块定义内部实体或布局空间。
+- 本轮源码尚未由用户本机 Visual Studio Release|x64 编译，也未在 CAXA 2024 实机验证。不能标记为构建或功能通过。
+- 下一步：用户拉取本轮提交后，以 Release|x64 重新生成，加载新 CRX，在现有单直线测试图运行 CAENTITIES；核对类型 CRxDbLine、图层名称、颜色索引、线型名称、线宽是否合理。若闪退，停止重试并检查 %TEMP%\\CAXAHelper_CAENTITIES.log。
 
 阶段 3：选择集与块操作
 - 读取用户框选/选择的实体。
@@ -177,3 +177,25 @@ CAXA 助手开发阶段（按顺序实施）
 #### 本轮操作范围
 
 - 仅修改 C++ 入口源码及开发阶段说明；未修改工程配置、主分支或用户本地文件。
+
+
+### 2026-11-30｜修正运行时类标识并扩展四项只读实体属性
+
+#### 乱码原因处理
+- 用户实测上一轮 CAENTITIES：实体总数 1、读取失败 0、类型读取计数 1，但对话框中的 `CRxClass::name()` 显示字符串异常。
+- 复核 CRX/Inc/rxclass.h：`m_lpszClassName` 和 `m_lpszName` 均为 `LPCSTR`；`name()` 返回 `const CxCHAR*`。本轮不再用 `name()` 作为规范类标识，改显示 `m_lpszClassName`，按 ASCII 类标识转为项目 Unicode CString。
+- 最终类标识显示仍待用户本机实测确认。
+
+#### 新增只读属性
+- 实体图层名称：`CRxDbEntity::layerId()` → 图层符号表迭代器 `seek(id)` → `getRecord(kForRead)` → `getName()`。
+- 实体颜色索引：`CRxDbEntity::colorIndex()`；只显示原始索引，不判断 TrueColor / ByLayer / ByBlock。
+- 实体线型名称：`CRxDbEntity::linetypeId()` → 线型符号表迭代器 `seek(id)` → `getRecord(kForRead)` → `getName()`。
+- 实体线宽：`CRxDbEntity::lineWeight()`；按 SDK 枚举值区分 ByLayer、ByBlock、默认及具体百分之一毫米数值。
+- 图层表与线型表只读打开一次；实体和记录读取后关闭；getName 返回的缓冲区按现有 CALAYERS 实现使用 free() 释放。
+- 没有加入 `linetypeScale()`：头文件有声明，但当前 CRX SDK 的 CrxDb.lib 中未找到该导入符号。
+- 仍只对前 30 个成功读取实体展开属性；不扫描块定义内部实体/布局空间；不写入图纸。
+
+#### 静态验证
+- CRX(1).zip 中 dbmain.h、dbsymtb.h、rxclass.h、crxdb.h 的声明已逐项核对。
+- CrxDb.lib 已核对实体 colorIndex、layerId、linetypeId、lineWeight，以及数据库图层/线型表和符号表迭代器相关导入符号。
+- 仅完成源码与 SDK 静态核对；尚未由用户本机 MSVC 编译，尚未 CAXA 2024 实测。
