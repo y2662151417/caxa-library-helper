@@ -457,3 +457,12 @@ CAXA 助手开发阶段（按顺序实施）
 - 本次源码已将 CALAYERS 的临时跳过释放改为 `crx_free(pLayerName)`，并将图层名称、线型名称辅助函数中的 `free(pName)` 改为 `crx_free(pName)`。
 - 编译通过仅证明声明和链接通过，尚未证明运行时释放正确。下一步仅在 CAXA 2024 空白测试图中重新加载新 CRX，执行一次 CALAYERS；确认日志出现 `Before crx_free(layer name)` 与 `After crx_free(layer name)`，并且读取13条图层、无闪退。若闪退停止重试并保留最新日志。
 - CALAYERS 通过后，图层/线型名称辅助函数的改动仍需后续 CAENTITIES 实机验证。
+
+
+### 2026-11-30｜crx_free 候选版实机测试失败（CAXA 直接闪退）
+
+- 用户反馈：拉取并重新生成 `crx_free` 候选版后，执行 CALAYERS 直接闪退。
+- 因此 `crx_free` 方案目前未通过实机验证，不能作为修复结论；立即停止再次运行 CALAYERS，不要反复加载或测试。
+- 当前源码在释放点前后分别写入日志：`Before crx_free(layer name)`、`After crx_free(layer name)`。最新 `%TEMP%\\CAXAHelper_CALAYERS.log` 的最后一行可判断是否在该释放调用附近退出，但若日志停在 Before，也不能单凭此证明 crx_free 的契约错误，仍需考虑此前堆破坏。
+- 下一步只收集本次最新日志全文/最后 30 行；重点确认最后一条是否为 `Before crx_free(layer name)`，以及是否出现 `After crx_free(layer name)`。在日志核对前不再改代码、不改变运行库、不切换释放函数。
+- 已知事实：此前跳过释放的诊断版读取13个图层且不闪退；当前改为 `crx_free` 后闪退。两次对照表明释放操作/其时机与故障高度相关，但仍不足以判定正确释放器。
