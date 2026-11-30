@@ -334,3 +334,38 @@
 - 这是针对截图中 C4819 编码警告及 C2001/C1057 连锁解析错误的合理修复尝试；尚未有用户本机重新编译结果，不能确认这些错误已消失，也不能把编码问题认定为唯一根因。
 - 本轮未修改 C++ 逻辑、未改 main、未删除或覆盖本地重复工程文件，也未执行 Windows 编译或 CAXA 实机测试。
 - 下一步：用户在 GitHub Desktop 的 feature/crx-native-plugin 分支执行 Fetch origin → Pull origin；确认 Visual Studio 打开的解决方案完整路径为 E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln，然后执行 Release|x64 重新生成。若仍报错，需提供错误列表中第一条 C2001 双击后定位的完整代码行，以及“输出”窗口中第一条 error C... 及其前后几行；同时确认编译的源文件完整路径确为 ...\\crx-native-plugin\\src\\CrxEntryPoint.cpp，不要继续随机截取代码。
+
+
+### 2026-11-30｜修复 CAENTITIES 的实体颜色链接错误
+
+#### 用户本机编译结果
+
+- 用户在 Visual Studio「输出 → 生成」中提供了完整链接器输出：
+  - LNK2019：无法解析 CRxDbEntity::color() const；
+  - 随后 LNK1121：1 个无法解析的外部命令。
+- 同一输出中仍有大量 C4828 编码警告；这些警告不是本次链接失败的直接原因。
+
+#### SDK 证据核验
+
+- 重新读取用户上传的 CRX.zip 中 CRX/Inc/dbmain.h 与 CRX/Lib/CrxDb.lib：
+  - dbmain.h 的 CRxDbEntity 声明区确实声明了 color()、colorIndex() 和 entityColor()。
+  - 但 CrxDb.lib 的导入符号表存在 ?colorIndex@CRxDbEntity@@QEBAGXZ，不存在 CRxDbEntity::color() 或 CRxDbEntity::entityColor() 对应导入符号。
+  - CRxDbLayerTableRecord::color() 是图层记录接口，不能替代实体颜色接口。
+- 因此这不是简单缺少整个 CrxDb.lib：实体 colorIndex() 已在导入库中导出，当前调用的 CRxDbEntity::color() 则没有对应导出符号。
+
+#### 本轮修复
+
+- 修改 crx-native-plugin/src/CrxEntryPoint.cpp：
+  - 将实体颜色读取从 pEntity->color() 改为导入库实际导出的 pEntity->colorIndex()。
+  - 按索引识别 0=ByBlock、256=ByLayer、1–255=ACI。
+  - 明确注明该接口路径无法可靠区分 TrueColor，不再把实体颜色对象模式判断建立在未导出的函数上。
+  - 其他实体扫描、图层统计、线型/线宽读取及只读行为保持不变。
+- 修改 crx-native-plugin/docs/开发阶段说明.txt，同步记录实体颜色读取限制。
+- 本轮所有修改仅提交到 feature/crx-native-plugin，不修改 main，不触碰根目录重复工程。
+
+#### 静态核验与下一步
+
+- 静态核验：源码不再调用 pEntity->color()；SDK 导入库中确认存在 CRxDbEntity::colorIndex() 符号。
+- 尚未完成用户本机编译与 CAXA 实机验证；不能将本次静态修复称为已编译通过。
+- 用户下一步：GitHub Desktop 对 feature/crx-native-plugin 执行 Fetch origin → Pull origin；确认打开的解决方案是 E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln；选择 Release | x64，执行「生成 → 重新生成解决方案」。
+- 若重新生成成功，再加载 E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx，运行 CAENTITIES 验证。若失败，继续提供「输出 → 生成」中第一条 LNK/C 编译错误及上下文。

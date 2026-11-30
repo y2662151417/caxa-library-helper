@@ -142,21 +142,20 @@ struct CAEntityLayerInfo
     }
 };
 
-static const CxCHAR* CAColorModeLabel(const CRxCmColor& color)
+// CAXA 2024 CRxDb.lib exports CRxDbEntity::colorIndex(), but does not
+// export CRxDbEntity::color() / entityColor(). Classify only what the index
+// reliably identifies; this API path cannot distinguish TrueColor.
+static const CxCHAR* CAColorModeLabel(int colorIndex)
 {
-    if (color.isByLayer())
+    if (colorIndex == 256)
     {
         return _T("ByLayer");
     }
-    if (color.isByBlock())
+    if (colorIndex == 0)
     {
         return _T("ByBlock");
     }
-    if (color.isByColor())
-    {
-        return _T("TrueColor");
-    }
-    if (color.isByACI())
+    if (colorIndex >= 1 && colorIndex <= 255)
     {
         return _T("ACI");
     }
@@ -390,8 +389,8 @@ static void CmdCAEntities()
             layerName = layerIt->second.name;
         }
 
-        const CRxCmColor entityColor = pEntity->color();
-        const int colorIndex = static_cast<int>(entityColor.colorIndex());
+        // Use the symbol exported by the CAXA 2024 CRxDb.lib import library.
+        const int colorIndex = static_cast<int>(pEntity->colorIndex());
         const int lineWeight = static_cast<int>(pEntity->lineWeight());
 
         CString linetypeName = _T("(未知线型)");
@@ -413,7 +412,7 @@ static void CmdCAEntities()
                 entityCount,
                 pEntityTypeName,
                 (LPCTSTR)layerName,
-                CAColorModeLabel(entityColor),
+                CAColorModeLabel(colorIndex),
                 colorIndex,
                 (LPCTSTR)linetypeName,
                 CALineWeightModeLabel(lineWeight),
