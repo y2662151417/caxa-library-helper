@@ -868,3 +868,12 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 这是依据 CAXA SDK 导出内存管理 API 作出的最有根据的修复候选，不是已从 getName 二进制实现中直接证明的所有权结论；SDK 压缩包没有 CrxDb.dll 本体，只有头文件和导入库。
 - 必须先 Release|x64 编译。若链接通过，再在空白测试图中仅执行一次 CALAYERS。成功且日志出现 `After crx_free(layer name)` 才能确认释放边界已通过；如闪退，停止重试并保留最新日志，不能把此候选当成已修复。
 - CAReadLayerNameById/CAReadLinetypeNameById 的改动需待后续 CAENTITIES 实机验证，不应因 CALAYERS 通过而视为已验证。
+
+
+### 2026-11-30｜crx_free 修复候选版 Release x64 编译通过
+
+- 用户实机截图确认：VS2022，Release|x64，全部重新生成 1 成功、0 失败，耗时约 4.380 秒。
+- 新生成产物：`crx-native-plugin/build/x64/Release/CAXAHelper.crx`。
+- 本次源码已将 CALAYERS 的临时跳过释放改为 `crx_free(pLayerName)`，并将图层名称、线型名称辅助函数中的 `free(pName)` 改为 `crx_free(pName)`。
+- 编译通过仅证明声明和链接通过，尚未证明运行时释放正确。下一步仅在 CAXA 2024 空白测试图中重新加载新 CRX，执行一次 CALAYERS；确认日志出现 `Before crx_free(layer name)` 与 `After crx_free(layer name)`，并且读取13条图层、无闪退。若闪退停止重试并保留最新日志。
+- CALAYERS 通过后，图层/线型名称辅助函数的改动仍需后续 CAENTITIES 实机验证。
