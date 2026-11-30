@@ -274,3 +274,48 @@ CAXA 助手开发阶段（按顺序实施）
 6. 只在自制临时图中测试 CASETBYLAYER：新建/确认目标图层 0 存在，画一条颜色索引为 1 的测试直线，输入源颜色 1、目标层 0，选择该直线并确认；检查图层、颜色、线型、线宽，再执行一次撤销确认可恢复。
 7. 如果编译失败，提供完整错误列表和“输出”窗口；如果 CAXA 闪退，不要重复运行，读取 `%TEMP%\\CAXAHelper_CAENTITIES.log` 最后几行。
 
+
+
+### 2026-11-30｜续接源码与 SDK 头文件审查，修正 Release 工具集配置
+
+#### SDK 头文件与官方示例核对
+
+- 重新检查用户上传的 CRX SDK（CRX(1).zip）原始头文件和示例，不只依赖此前的接口摘要。
+- `StdAfx.h` 当前包含 MFC 基础头文件及 CRX 模块入口头文件，但没有直接包含 `dbmain.h`。
+- `dbsymtb.h` 文件开头明确 `#include "dbmain.h"`，因此原源码经由 `dbsymtb.h` 已间接获得数据库类型和接口声明；为避免依赖传递包含，本轮在 `CrxEntryPoint.cpp` 中显式增加 `#include "dbmain.h"`。
+- `dbmain.h` 已核对以下实际声明：
+  - `CRxDbEntity::colorIndex()`、`layerId()`、`linetypeId()`、`lineWeight())；
+  - `setColor()`、`setColorIndex()`、`setLayer()`、`setLinetype()`、`setLineWeight()`；
+  - `crxdbOpenCRxDbEntity()`、`crxdbOpenObject<T>())、`crxdbGetObjectId()`；
+  - `CRxDbDatabase::getBlockTable()`、`getLayerTable()) 强类型重载。
+- `dbsymtb.h` 已核对 `CRxDbLayerTable::has(const CxCHAR*))、图层/线型记录的类型定义，以及符号表记录 `getName(CxCHAR*&)`。
+- `crxedcds.h` 已核对 `crxedSSGet`、`crxedSSLength`、`crxedSSName`、`crxedSSFree)、`crxedGetInt)、`crxedGetStringB` 的参数声明。
+- 官方 `OperateLayer/CrxEntryPoint.cpp` 明确采用 `crxdbOpenObject(pLinetypeRecord, linetypeObjectId, CRxDb::kForRead)` 读取线型记录名称，并对 `getName()` 返回的字符串调用 `free()`；当前 CAReadLayerNameById / CAReadLinetypeNameById 的打开、读取、释放方式与该示例一致。
+- 官方 `Chapter05_CRXed/SelectionSet/CrxEntryPoint.cpp` 与 `PubFunction.cpp` 确认了当前 CASELECT / CASETBYLAYER 所用选择集创建、长度读取、名称读取和释放流程。
+- `CRxDb::LineWeight` 枚举确认 ByLayer=-1、ByBlock=-2、ByLwDefault=-3，具体线宽以百分之一毫米为单位；当前显示换算除以 100 与 SDK 注释一致。
+- 头文件核对没有发现当前调用的函数签名与参数类型冲突；这仍是静态声明核对，不等于 MSVC 编译通过。
+
+#### 源码小幅修正
+
+- `crx-native-plugin/src/CrxEntryPoint.cpp` 显式增加 `#include "dbmain.h"`，使数据库接口依赖清晰。
+- 增加 `#include <stdio.h>`，显式声明日志状态格式化所用的 `sprintf_s`，不依赖 MFC 头文件的间接包含。
+- CASETBYLAYER 预检阶段原先统计了无法读取的选中实体数，但未显示给操作者；现已在二次确认消息和最终结果中显示该数量。
+- 代码提交：
+  - `4678837392e1e61c38b15a3063ef876d4e6e9213`：增加 stdio 头文件并显示选择集预检读取失败数。
+  - `267552159b9492f4cabbc50dc03bf9e6698a00f8`：显式包含 dbmain.h。
+- 写操作的“回滚”是逐属性补偿恢复尝试，不是已验证的数据库事务；若 setter 失败且恢复 setter 也失败，结果会计入“回滚不完整”。因此不能承诺绝对恢复，实机首次测试仍必须使用自制临时图。
+
+#### 工程配置核对与修正
+
+- 检查实际工程 `crx-native-plugin/CAXAHelper.vcxproj`，发现 Debug 配置使用 v143，但 Release 配置仍为 v142；Windows SDK 版本写为泛化的 `10.0`。
+- 用户此前已确认其 VS2022 环境安装并使用 v143，Windows SDK 为 10.0.22621。因此本轮将 Debug/Release 两个 x64 配置统一为 `PlatformToolset=v143`，并将 `WindowsTargetPlatformVersion` 明确为 `10.0.22621.0`。
+- 没有修改 CRX SDK 根目录、Include/Lib 路径、MFC 动态链接设置、运行库、输出目录或项目平台。
+- 工程配置提交：`805cc1f8e35cdfced6e02dd4a7769e7cef29ab60`。
+- 插件 README 已同步写明 v143 / Windows SDK 10.0.22621.0，并更正安全边界：CASETBYLAYER 是写操作，不能再把当前全部命令描述为只读。提交：`f1d10e082aa1ad1b99d22c13c148e64cb179bc74`。
+
+#### 当前验证边界与下一步
+
+- 已完成：源码结构检查、SDK 原始头文件签名核对、官方示例调用方式核对、工程 XML 配置修正。
+- 尚未完成：用户 Windows 本机 MSVC Release|x64 编译、CRX 加载、CAENTITIES 直接读取图层/线型名称、CASELEC T 选择集读取、CASETBYLAYER 写入和失败恢复实测。
+- 当前工程已固定为 VS2022 v143 + Windows SDK 10.0.22621.0；下一步用户同步远程分支后，直接执行 Release|x64 重新生成，不要再手动把 Release 改回 v142。
+- 重新生成通过后先验证 CAENTITIES 和 CASELECT；CASETBYLAYER 只在自制临时图中测试。源码静态检查通过不等于功能实测通过。
