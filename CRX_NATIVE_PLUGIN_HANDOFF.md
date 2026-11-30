@@ -39,9 +39,10 @@ CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject
 
 **当前验证状态（截至 2026-11-30）：**
 - 用户本机已对上一版属性读取源码完成 Release|x64 编译，并在单直线测试图运行 CAENTITIES。
-- 用户截图实测：模型空间实体总数 1、读取失败 0；类型标识 `CRxDbLine`；颜色索引 255；线宽“随层（ByLayer）”；图层名称和线型名称读取成功数均为 0。实体迭代、类型标识、颜色索引和线宽已有实机证据；图层/线型名称查找失败。
-- 已定位旧实现使用通用 `CRxDbSymbolTableIterator::getRecord(CRxDbSymbolTableRecord*&)` 读取图层/线型记录。SDK 为图层表和线型表分别提供专用迭代器及专用 `getRecord` 重载。
-- 最新修复提交 `5e0eadfa7bd16356661d55b8b86f80c00dde513d`：改为将符号表转换为 `CRxDbLayerTable` / `CRxDbLinetypeTable`，使用对应的强类型迭代器，读取记录 ID 并与实体的 layerId/linetypeId 比较，再通过强类型 `getRecord` 和 `getName` 读取名称；增加逐阶段状态日志。该修复仅完成源码提交和 SDK 静态核对，**尚未由用户本机编译或实机验证**。
+- 最新实测截图：模型空间实体总数 1、读取失败 0；类型标识 `CRxDbLine`；颜色索引 255；线宽“随层（ByLayer）”；图层名称和线型名称读取成功数仍均为 0。实体迭代、类型标识、颜色索引和线宽已有实机证据；图层/线型名称尚未通过。
+- 上一轮修复使用通用 `getLayerTable(CRxDbSymbolTable*&)` / `getLinetypeTable(CRxDbSymbolTable*&)` 后再调用 `cast`。用户实测仍失败，因此不再沿用该路径。
+- SDK 静态核对发现 `CRxDbDatabase` 直接提供 `getLayerTable(CRxDbLayerTable*&)` 和 `getLinetypeTable(CRxDbLinetypeTable*&)` 两个强类型重载，`CrxDb.lib` 中均存在对应导入符号；符号表迭代器基类提供 `seek(CRxDbObjectId)`，也存在导入符号。
+- 最新源码提交 `cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97`：直接以强类型指针打开图层表/线型表，并通过基类指针调用继承的 `seek(ObjectId)`，再用强类型迭代器 `getRecord(kForRead)` 和记录 `getName()` 读取名称。通过基类指针调用是为避免 C++ 派生类同名 `seek(record*)` 隐藏基类 `seek(ObjectId)` 的名称查找问题。该版本仅完成源码修改与 SDK 静态核对，**尚未由用户本机编译或实机验证**。
 - 当前仍只扫描模型空间；不递归块定义内部实体，不扫描布局空间；不读取真彩色 RGB 和线型比例。
 - 当前不具备颜色归层、实体修改、视图成块、属性写入和图库入库能力。
 
@@ -640,3 +641,38 @@ CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject
 
 - 只修改 `crx-native-plugin/src/CrxEntryPoint.cpp` 和本交接文档；开发阶段说明随后同步。
 - 只提交到 `feature/crx-native-plugin`；未修改 `main`，未修改项目配置，未删除或覆盖用户本地文件，未上传 SDK 或图纸。
+
+
+### 2026-11-30｜进一步修正图层/线型表打开方式与 ObjectId 定位
+
+#### 用户实测结果
+
+- 用户最新截图确认上一版强类型迭代器修复后，单直线仍为：实体数 1、读取失败 0、类型 `CRxDbLine`、颜色索引 255、线宽 ByLayer；图层名称和线型名称读取成功数仍均为 0。
+- 因此提交 `5e0eadfa` 的强类型迭代器实现没有解决问题，不标记为通过。
+
+#### 本轮 SDK 核对
+
+- `CRX/Inc/dbmain.h` 同时声明两套数据库表打开重载：
+  - `getLayerTable(CRxDbSymbolTable*&,...)` 与 `getLayerTable(CRxDbLayerTable*&,...))；
+  - `getLinetypeTable(CRxDbSymbolTable*&,...)` 与 `getLinetypeTable(CRxDbLinetypeTable*&,...))。
+- `CRX/Lib/CrxDb.lib` 中确认存在两个强类型重载的导入符号。
+- `CRX/Inc/dbsymtb.h` 声明 `CRxDbSymbolTableIterator::seek(CRxDbObjectId)`；`CrxDb.lib` 中存在对应导入符号。
+- 图层/线型派生迭代器各自声明同名 `seek(record*)`，会隐藏基类重载的名字查找；因此源码通过 `static_cast<CRxDbSymbolTableIterator*>(pIter)->seek(targetId)` 显式调用基类 ObjectId 版本。
+- `CRxDbLayerTableIterator::getRecord`、`CRxDbLinetypeTableIterator::getRecord`、对应 `getName` 以及数据库强类型表打开函数均有 SDK 导入符号。
+
+#### 本轮源码修改
+
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - 不再以 `CRxDbSymbolTable*` 接收表对象后 cast；
+  - 改为直接调用数据库强类型 `getLayerTable(CRxDbLayerTable*&)` 和 `getLinetypeTable(CRxDbLinetypeTable*&)`；
+  - 名称查询不再遍历并比较每一条记录 ID，改为通过符号表迭代器基类的 `seek(ObjectId)` 精确定位；
+  - 再使用派生迭代器的强类型 `getRecord(kForRead)` 与记录 `getName()`；
+  - 日志分别记录强类型表打开、迭代器创建、ObjectId seek、记录打开和名称读取的状态码；
+  - 仍然只读打开，不修改图纸。
+- 最新源码提交：`cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97`。
+
+#### 验证边界与下一步
+
+- 本轮只完成 SDK 静态核对与源码提交；当前没有 Windows/MSVC/CAXA 2024 环境，**尚未编译或实机验证**。
+- 暂不要求用户立即再编译。待集中开发批次完成后，再统一 Fetch/Pull、Release|x64 重新生成和实机验证。
+- 后续统一验证仍需确认图层/线型名称读取成功，并回归确认实体数量、类型、颜色索引和线宽。
