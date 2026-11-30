@@ -12,19 +12,30 @@ CAXA 助手开发阶段（按顺序实施）
 - 只读读取当前图纸和图层信息。
 - 用户反馈三个命令均有响应；完整命令历史和输出尚未留存，因此本阶段输出准确性仍待复核。
 
-阶段 2：图层与实体特性（类型、颜色索引、线宽已实测；图层/线型名称仍待修复验证）
-- CAENTITIES 只扫描当前图纸模型空间；实体均以 CRxDb::kForRead 打开，读取后 close()，不修改图纸。
-- 类型标识：CRxObject::isA() → CRxClass::m_lpszClassName。用户实测单直线显示 CRxDbLine，读取成功 1。
-- 颜色索引：CRxDbEntity::colorIndex()。用户实测单直线返回 255；当前只显示原始索引，不推断 TrueColor 或 ByLayer/ByBlock。
-- 线宽：CRxDbEntity::lineWeight()。用户实测单直线显示“随层（ByLayer）”。
-- 图层名称和线型名称：此前两版通用表指针/cast、强类型迭代器遍历实现均未通过用户实测，读取成功数仍为 0。
-- 最新修复改为数据库强类型表打开重载：getLayerTable(CRxDbLayerTable*&) 和 getLinetypeTable(CRxDbLinetypeTable*&)；再通过 CRxDbSymbolTableIterator 基类的 seek(ObjectId) 精确定位记录，使用强类型 getRecord(kForRead) 和 getName() 读取名称。
-- 注意：CRxDbLayerTableIterator / CRxDbLinetypeTableIterator 声明了同名 seek(record*)，会隐藏基类 seek(ObjectId)；源码通过 static_cast<CRxDbSymbolTableIterator*>(pIter) 显式调用基类版本。
-- SDK 静态依据：CRX/Inc/dbmain.h、dbsymtb.h 声明上述强类型表打开重载、迭代器及记录接口；CrxDb.lib 中确认对应 getLayerTable/getLinetypeTable、seek(ObjectId)、强类型 getRecord 和 getName 导入符号。
-- 最新源码提交：cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97；仅完成源码提交和 SDK 静态核对，尚未用户本机 Release|x64 编译或 CAXA 2024 实测。
-- 仍只对前 30 个成功读取的实体展开属性，其余实体只计数；当前不扫描块定义内部实体或布局空间。
-- 当前未读取真彩色 RGB 和线型比例；不使用未确认导出符号的接口。
-- 按用户要求，后续先集中完成当前批次开发，再统一编译验证，不为每个小改动要求用户反复编译。
+架构决策（2026-11-30，用户已确认）
+- 采用方案 B：保留 Python/Tk 助手作为界面和流程控制层，CRX 原生插件作为 CAXA 数据库操作引擎，AHK 仅承担必要的窗口激活和命令分发。
+- Python 负责悬浮窗、Excel 图号/正式块名映射、配置、任务状态和结果展示；Excel 继续作为图号与正式块名称映射的唯一数据来源。
+- CRX 负责 CAXA 内部实体读取、选择集、图层/线型/颜色/线宽修改，以及后续块与属性操作。
+- AHK 不再承担核心 CAD 属性修改逻辑，也不维护第二份图号映射。
+- 架构决策已确认，但 Python ↔ AHK ↔ CRX 的正式通信接口尚未接入；本轮先把 CRX 原生读取、选择和修改接口打通。
+
+阶段 2：实体读取与原生属性修改（源码已实现，待用户集中编译/实机验证）
+- CAENTITIES：只扫描当前图纸模型空间；实体以 CRxDb::kForRead 打开，读取后 close()；统计总数和读取失败数，最多显示前 30 个实体属性。
+- 实体类型：CRxObject::isA() → CRxClass::m_lpszClassName。用户此前实测单直线显示 CRxDbLine。
+- 图层名称：通过实体 layerId() 得到 ObjectId，使用 crxdbOpenObject(CRxDbLayerTableRecord*, ObjectId, kForRead) 直接打开图层记录，再 getName()。不再使用此前多次失败的符号表迭代器 seek 路径。
+- 线型名称：通过实体 linetypeId() 得到 ObjectId，使用 crxdbOpenObject(CRxDbLinetypeTableRecord*, ObjectId, kForRead) 直接打开线型记录，再 getName()。
+- 上述直接打开记录的调用方式参照用户上传 SDK 的 ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp：官方样例通过 crxdbOpenObject 按 linetype ObjectId 打开线型记录，再调用 getName()。
+- 颜色读取仍只显示 CRxDbEntity::colorIndex() 原始索引，不推断 TrueColor / ByLayer / ByBlock。用户此前单直线测试中，属性面板显示 ByLayer，而 API 原始索引返回 255；因此 CASETBYLAYER 当前不接受源颜色索引 255，避免误把该值当普通 ACI 颜色。
+- 线宽读取：CRxDbEntity::lineWeight()，显示 ByLayer、ByBlock、默认或具体线宽。
+- CASELECT：人工选择实体后，只读统计选择对象数量，并显示前 30 个可读取实体的类型、图层、颜色索引、线型和线宽。
+- CASETBYLAYER：先输入源颜色索引（1-254）和已存在的目标图层名，再人工选择处理范围；命令只修改选择集中 colorIndex() 与源颜色索引完全匹配的实体。修改内容为目标图层、颜色 ByLayer、线型 ByLayer、线宽 ByLayer。
+- CASETBYLAYER 在执行前显示匹配数量和目标设置，并要求二次确认；每个实体在修改前读取原图层、原线型、原线宽和源 ACI 颜色索引，失败时尝试逐项回滚。只修改被选中的实体，不修改块内嵌套子实体，不自动保存图纸。
+- 线型比例保持原值：当前 SDK 导入库未验证可用的实体线型比例 setter，因此不调用未确认导出符号。
+- CASETBYLAYER 当前是提示式原生引擎接口，尚未由 Python 自动传入颜色映射和目标图层；后续接入 Python 时再将源颜色/目标层参数从映射配置传入。
+- SDK 静态核对：CrxDb.lib 中确认 crxdbOpenCRxDbObject、图层/线型记录 getName、实体 setLayer、setLinetype、setColor、setColorIndex、setLineWeight、CRxCmColor::setColorMethod 等导入符号；CrxEdApi.lib 中确认 crxedSSGet、crxedSSLength、crxedSSName、crxedSSFree、crxedGetInt、crxedGetStringB 等导入符号。
+- 为避免链接失败，CAENTITIES 不调用未在 CrxDb.lib 中确认导出的 CRxDbEntity::color() getter，也不调用未确认导出的 CRxCmColor::isNone()；颜色读取保留为原始 colorIndex。
+- 当前源码尚未由用户本机 Release|x64 编译，也尚未在 CAXA 2024 实机验证。不能将“源码已实现”表述为“功能已通过”。
+- 当前仍不扫描块定义内部实体和布局空间；不删除重线、不创建块、不写入属性块、不执行图库入库。
 
 阶段 3：选择集与块操作
 - 读取用户框选/选择的实体。
@@ -219,3 +230,47 @@ CAXA 助手开发阶段（按顺序实施）
 - 最新代码改为强类型表直接打开，并通过 CRxDbSymbolTableIterator 基类指针调用 seek(ObjectId)，再走强类型 getRecord/getName。派生类同名 seek(record*) 隐藏基类重载，已通过显式基类指针处理。
 - 提交 SHA：cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97。
 - 仅完成源码静态修改；尚未本机编译/实测。按用户要求，先集中开发，再安排统一验证。
+
+
+### 2026-11-30｜CRX 原生实体读取、选择和按颜色修改接口（待集中验证）
+
+#### 架构决策
+- 用户确认采用方案 B：Python/Tk 保留界面、Excel 映射和流程控制；CRX 负责 CAXA 数据库内的原生实体操作；AHK 仅作必要的窗口激活与命令分发。
+- 该决策已写入开发阶段说明。Python/AHK/CRX 之间的正式参数通信尚未实现，本轮先完成 CRX 原生接口。
+
+#### SDK 依据
+- 用户上传的 ObjectCRX SDK 官方示例 `ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp` 使用 `crxdbOpenObject(pLinetypeRecord, linetypeObjectId, CRxDb::kForRead)` 打开线型记录，再调用 `getName()`。本轮将相同模式用于实体的 layerId/linetypeId。
+- `dbmain.h` 声明实体图层/线型 ID、记录打开、图层/线型 setter、颜色 setter 和线宽 setter；`crxedcds.h` 声明选择集和用户输入 API。
+- 静态核对导入库：`CrxDb.lib` 中有 `crxdbOpenCRxDbObject`、记录 `getName`、`CRxDbEntity::setLayer`、`setLinetype`、`setColor`、`setColorIndex`、`setLineWeight` 和 `CRxCmColor::setColorMethod`；`CrxEdApi.lib` 中有 `crxedSSGet`、`crxedSSLength`、`crxedSSName`、`crxedSSFree`、`crxedGetInt`、`crxedGetStringB`。
+- 不使用未确认导出的 `CRxDbEntity::color()` getter 和 `CRxCmColor::isNone()`；颜色读取继续使用已确认导出的 `colorIndex()`。
+
+#### 源码修改
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - CAENTITIES：图层/线型名称改为按 ObjectId 直接打开对应记录，不再使用 iterator seek。
+  - CAENTITIES：显示原始 API 颜色索引，避免将 255 误解释为普通 ACI 或 ByLayer。
+  - 新增 CASELECT：通过 CRX 选择集 API 读取人工选中的实体，仅读不写。
+  - 新增 CASETBYLAYER：输入源颜色索引 1-254、目标图层名，人工选择处理范围；只修改选择集中颜色索引匹配的实体。
+  - CASETBYLAYER：确认后设置目标图层、颜色/线型/线宽随层；失败时尝试恢复原图层、线型、线宽和原 ACI 颜色索引。
+  - 修改操作不自动保存，不修改块内嵌套子实体；线型比例保持原值。
+  - CAHELP 增加新命令说明。
+- 代码提交：
+  - `56d0defa6ff1f311727d9df170c72879fe10efca`：直接按 ObjectId 打开图层/线型记录，新增 CASELECT 与初版 CASETBYLAYER。
+  - `454da065e700b47c013e5df30cfef54578c16775`：移除未确认导出的实体颜色 getter，保留原始 colorIndex。
+  - `70fd7028926f80b8169f49402d8fd0f00910fc69`：增加源颜色索引筛选和颜色索引回滚。
+  - `78a8d62d17af783e664428af1fbe730b50d2c04e`：同步 CAHELP 描述和运行日志标签。
+
+#### 当前验证状态
+- 已完成源码修改、头文件声明核对和静态导入符号核对。
+- 未运行 MSVC 编译；未在 CAXA 2024 加载本轮 CRX；未验证图层/线型名称直接打开路径、选择集 API 或写操作。
+- CASETBYLAYER 是写操作，只能先在自制临时图/副本上验证。源颜色索引 255 当前被明确拒绝；目标图层必须预先存在。
+- 不能把代码提交视为功能实测通过。
+
+#### 下一步统一验证
+1. GitHub Desktop 在 `feature/crx-native-plugin` 执行 Fetch origin → Pull origin。
+2. 用 Visual Studio 打开完整路径 `E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln`，选择 `Release | x64`，重新生成解决方案。
+3. 加载新生成的 `E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\build\\x64\\Release\\CAXAHelper.crx`，卸载旧版或重启 CAXA 后再加载。
+4. 在之前的单直线测试图运行 CAENTITIES，确认类型、图层名称、颜色索引、线型名称、线宽。
+5. 运行 CASELECT，选择同一条直线，确认选择集总数 1、成功打开实体 1、读取失败 0。
+6. 只在自制临时图中测试 CASETBYLAYER：新建/确认目标图层 0 存在，画一条颜色索引为 1 的测试直线，输入源颜色 1、目标层 0，选择该直线并确认；检查图层、颜色、线型、线宽，再执行一次撤销确认可恢复。
+7. 如果编译失败，提供完整错误列表和“输出”窗口；如果 CAXA 闪退，不要重复运行，读取 `%TEMP%\\CAXAHelper_CAENTITIES.log` 最后几行。
+
