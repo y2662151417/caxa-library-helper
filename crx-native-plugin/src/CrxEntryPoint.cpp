@@ -1,5 +1,6 @@
 ﻿#include "StdAfx.h"
 
+#include <stdio.h>
 #include "crxutcds.h"
 #include "crxedcds.h"
 #include "crxdocman.h"
@@ -765,13 +766,14 @@ static void CmdCASetByLayer()
     CString confirmText;
     confirmText.Format(
         _T("即将检查当前选择集中的 %ld 个对象。\n"
-           "源颜色索引：%d；匹配对象：%d\n"
+           "源颜色索引：%d；匹配对象：%d；预检无法读取：%d\n"
            "目标图层：%s\n"
            "颜色、线型、线宽将设为随层（ByLayer）。\n\n"
            "只修改匹配源颜色的已选实体，不修改块内嵌套子实体。\n"
            "线型比例保持原值；图纸不会自动保存。\n"
            "确认继续？"),
-        selectedCount, sourceColorIndex, matchingCount, targetLayerName);
+        selectedCount, sourceColorIndex, matchingCount,
+        preflightUnreadableCount, targetLayerName);
 
     if (::MessageBox(NULL, (LPCTSTR)confirmText,
         _T("确认修改当前选择集"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
@@ -906,11 +908,13 @@ static void CmdCASetByLayer()
 
     CString resultText;
     resultText.Format(
-        _T("执行完成。\n选择对象：%ld\n源颜色索引：%d\n匹配对象：%d\n成功修改：%d"
+        _T("执行完成。\n选择对象：%ld\n源颜色索引：%d\n匹配对象：%d"
+           "\n预检无法读取：%d\n成功修改：%d"
            "\n未匹配/跳过：%d\n失败/已回滚：%d\n回滚不完整：%d"
            "\n\n修改内容：目标图层 + 颜色/线型/线宽随层。"
            "\n线型比例保持原值；图纸未自动保存。"),
-        selectedCount, sourceColorIndex, matchingCount, modifiedCount,
+        selectedCount, sourceColorIndex, matchingCount,
+        preflightUnreadableCount, modifiedCount,
         skippedCount, failedCount, partialRollbackCount);
 
     CAEntitiesWriteStatus("CASETBYLAYER matching count", matchingCount);
