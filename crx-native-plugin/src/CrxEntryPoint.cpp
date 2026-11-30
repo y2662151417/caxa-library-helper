@@ -8,6 +8,7 @@
 #include "dbapserv.h"
 #include "dbmain.h"
 #include "dbsymtb.h"
+#include "crxmem.h"
 #include "rxclass.h"
 
 // -----------------------------------------------------------------------------
@@ -218,14 +219,11 @@ static void CmdCALayers()
 
         if (pLayerName != NULL)
         {
-            // One-shot diagnostic: retain the SDK name buffer temporarily.
-            // The official ObjectCRX sample uses free(); this bypass is only
-            // to determine whether this specific release boundary triggers
-            // the observed host heap-corruption crash.
-            CALayersWriteLog("Diagnostic: layer name buffer intentionally not freed");
+            CALayersWriteLog("Before crx_free(layer name)");
+            crx_free(pLayerName);
             pLayerName = NULL;
+            CALayersWriteLog("After crx_free(layer name)");
         }
-        CALayersWriteLog("Layer name buffer release bypassed for diagnostic");
 
         CALayersWriteLog("Before layer color().colorIndex()");
         const int colorIndex = pRecord->color().colorIndex();
@@ -383,7 +381,7 @@ static CString CAReadLayerNameById(
     }
     if (pName != NULL)
     {
-        free(pName);
+        crx_free(pName);
     }
     pRecord->close();
     return result;
@@ -422,7 +420,7 @@ static CString CAReadLinetypeNameById(
     }
     if (pName != NULL)
     {
-        free(pName);
+        crx_free(pName);
     }
     pRecord->close();
     return result;
