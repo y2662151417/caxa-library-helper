@@ -316,6 +316,12 @@ CAXA 助手开发阶段（按顺序实施）
 #### 当前验证边界与下一步
 
 - 已完成：源码结构检查、SDK 原始头文件签名核对、官方示例调用方式核对、工程 XML 配置修正。
-- 尚未完成：用户 Windows 本机 MSVC Release|x64 编译、CRX 加载、CAENTITIES 直接读取图层/线型名称、CASELEC T 选择集读取、CASETBYLAYER 写入和失败恢复实测。
+- 尚未完成：用户 Windows 本机 MSVC Release|x64 编译、CRX 加载、CAENTITIES 直接读取图层/线型名称、CASELECT 选择集读取、CASETBYLAYER 写入和失败恢复实测。
 - 当前工程已固定为 VS2022 v143 + Windows SDK 10.0.22621.0；下一步用户同步远程分支后，直接执行 Release|x64 重新生成，不要再手动把 Release 改回 v142。
 - 重新生成通过后先验证 CAENTITIES 和 CASELECT；CASETBYLAYER 只在自制临时图中测试。源码静态检查通过不等于功能实测通过。
+
+
+#### CASETBYLAYER 无匹配分支的结果说明修正
+- 当预检结果没有任何可匹配实体时，结果消息现同时显示选择集总数、预检无法读取数，以及其余可读取对象中没有指定颜色索引的结论，避免把“对象不可读”误写成“对象颜色不匹配”。
+- 仅调整结果提示，不改变任何实体修改逻辑。
+- 提交 SHA：f21198b3fd68a270c9e2d20fbc0fd7f30eb55b01。
