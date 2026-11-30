@@ -29,7 +29,8 @@ feature/crx-native-plugin
 1. 打开上面的 CAXAHelper.sln。
 2. 顶部配置选择：Release。
 3. 顶部平台选择：x64。
-4. 菜单“生成” -> “重新生成解决方案”。
+4. 工程已统一为 Visual Studio 2022 工具集 v143、Windows SDK 10.0.22621.0；若 Visual Studio 提示缺少组件，先核对是否安装了这两个组件，不要改回 v142。
+5. 菜单“生成” -> “重新生成解决方案”。
 5. 成功后，插件文件应位于（完整路径）：
 
 E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx
@@ -92,5 +93,7 @@ CASETBYLAYER（写操作，谨慎使用）：
 七、安全边界
 ------------
 - 只使用自制空白/虚构测试图，不上传公司真实 EXB。
-- 当前命令仅只读；不要在未验证版本上测试任何写操作。
+- CAHELP、CAINFO、CALAYERS、CAENTITIES、CASELECT 当前均为只读命令。
+- CASETBYLAYER 是写操作，会修改当前图纸内存数据；首次只能在自制临时图/副本中验证，并在二次确认前核对源颜色、匹配数量和目标图层。
+- 未经验证，不得在公司真实图纸上运行 CASETBYLAYER；不要将“尝试回滚”理解为数据库事务或绝对可恢复保证。
 - 不要删除或重置已有源码、工作日志或用户本地修改。
