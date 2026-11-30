@@ -91,6 +91,10 @@ static void CmdCALayers()
         if (pIter->getRecord(pRecord, CRxDb::kForRead) != CDraft::eOk
             || pRecord == NULL)
         {
+            if (pRecord != NULL)
+            {
+                pRecord->close();
+            }
             continue;
         }
 
@@ -217,6 +221,10 @@ static void CmdCAEntities()
                 if (pLinetypeIter->getRecord(pLinetypeRecord, CRxDb::kForRead) != CDraft::eOk
                     || pLinetypeRecord == NULL)
                 {
+                    if (pLinetypeRecord != NULL)
+                    {
+                        pLinetypeRecord->close();
+                    }
                     continue;
                 }
 
@@ -274,6 +282,10 @@ static void CmdCAEntities()
         if (pLayerIter->getRecord(pLayerRecord, CRxDb::kForRead) != CDraft::eOk
             || pLayerRecord == NULL)
         {
+            if (pLayerRecord != NULL)
+            {
+                pLayerRecord->close();
+            }
             continue;
         }
 
