@@ -371,3 +371,30 @@
 - 用户下一步：GitHub Desktop 对 feature/crx-native-plugin 执行 Fetch origin → Pull origin；确认打开的解决方案是 E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln；选择 Release | x64，执行「生成 → 重新生成解决方案」。
 - 若重新生成成功，再加载 E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx，运行 CAENTITIES 验证。若失败，继续提供「输出 → 生成」中第一条 LNK/C 编译错误及上下文。
 - 复核输出标签后，避免将 1–255 的颜色索引直接断言为 ACI：由于当前导出接口无法区分索引色与 TrueColor，输出标签调整为“索引色(真彩色未区分)”。
+
+
+### 2026-11-30｜修正 SDK 头文件 GBK 与工程 UTF-8 的混合编码设置
+
+#### 用户本机验证结果
+
+- 用户已按上一轮提交重新生成 Release|x64，截图显示：1 个项目成功、0 失败、0 跳过，CAXAHelper.crx 已输出。
+- 链接错误 LNK2019/LNK1121 已消失，说明实体颜色 API 链接修复通过本机编译验证。
+- 仍有 C4828，警告位置为 CAXA SDK 的 `E:\caxacad\2024\CRX\Inc\dbsymtb.h`，提示当前源字符集为 65001（UTF-8）。
+
+#### 编码根因核验
+
+- 检查用户上传的 `CRX.zip`：`CRX/Inc/dbsymtb.h` 不是 UTF-8，而是可按 GBK/CP936 正常解码的头文件；警告偏移落在中文注释中。
+- 上一轮在项目层面加入 `/utf-8`，使无 BOM 的 GBK SDK 头文件也被按 UTF-8 解码，因此引发 C4828。它不是 C++ 代码或链接失败，而是 SDK 头文件与工程源码编码不一致。
+
+#### 本轮修正
+
+- `CrxEntryPoint.cpp` 添加 UTF-8 BOM，使 MSVC 能按文件 BOM 识别该工程源文件中的中文。
+- `CAXAHelper.vcxproj` 的 Debug|x64 与 Release|x64 均将 `/utf-8` 改为 `/source-charset:.936`：无 BOM 的 CAXA SDK 头文件按 GBK/CP936 解析；带 UTF-8 BOM 的工程源文件仍按 BOM 识别为 UTF-8。
+- 其他源文件为 ASCII，无需转换；不修改或覆盖 CAXA 安装目录中的 SDK 文件。
+- 文档同步记录混合编码处理方式。
+
+#### 当前状态与下一步
+
+- 上一轮的颜色 API 链接修复已由用户本机编译通过；本轮编码设置修正尚未经过用户本机编译验证。
+- 用户 Fetch/Pull `feature/crx-native-plugin` 后，执行 Release|x64「重新生成解决方案」。预期是保持 1 成功、0 失败，并消除来自 `dbsymtb.h` 的 C4828；若 C4828 仍出现，需确认输出中的“当前源字符集”是否已变为 936，并提供第一条警告。
+- 只有重新生成结果确认后，才进入 CAXA 2024 中加载插件和运行 `CAENTITIES` 的实机功能测试。
