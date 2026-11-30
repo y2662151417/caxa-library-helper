@@ -279,45 +279,6 @@ static CString CAReadLinetypeNameById(
     return result;
 }
 
-static CString CAFormatEntityColor(const CRxCmColor& color)
-{
-    CString result;
-    if (color.isByLayer())
-    {
-        return _T("随层（ByLayer）");
-    }
-    if (color.isByBlock())
-    {
-        return _T("随块（ByBlock）");
-    }
-    if (color.isByACI())
-    {
-        result.Format(_T("索引色（ACI %u）"),
-            static_cast<unsigned int>(color.colorIndex()));
-        return result;
-    }
-    if (color.isByColor())
-    {
-        result.Format(_T("真彩色（RGB %u,%u,%u）"),
-            static_cast<unsigned int>(color.red()),
-            static_cast<unsigned int>(color.green()),
-            static_cast<unsigned int>(color.blue()));
-        return result;
-    }
-    if (color.isForeground())
-    {
-        return _T("前景色");
-    }
-    if (color.isNone())
-    {
-        return _T("无颜色");
-    }
-
-    result.Format(_T("其他颜色模式（索引 %u）"),
-        static_cast<unsigned int>(color.colorIndex()));
-    return result;
-}
-
 static CString CAFormatEntityLineWeight(CRxDb::LineWeight lineWeight)
 {
     const int rawValue = static_cast<int>(lineWeight);
@@ -390,17 +351,17 @@ static CString CAFormatEntityDetails(
         ++linetypeNameReadCount;
     }
 
-    const CString colorText = CAFormatEntityColor(pEntity->color());
+    const int colorIndex = static_cast<int>(pEntity->colorIndex());
     const CString lineWeightText =
         CAFormatEntityLineWeight(pEntity->lineWeight());
 
     CString detailLine;
     detailLine.Format(
-        _T("%d. 类型：%s；图层：%s；颜色：%s；线型：%s；线宽：%s"),
+        _T("%d. 类型：%s；图层：%s；API颜色索引：%d；线型：%s；线宽：%s"),
         entityIndex,
         (LPCTSTR)className,
         (LPCTSTR)layerName,
-        (LPCTSTR)colorText,
+        colorIndex,
         (LPCTSTR)linetypeName,
         (LPCTSTR)lineWeightText);
     return detailLine;
@@ -800,7 +761,6 @@ static void CmdCASetByLayer()
             pEntity->layerId(), _T(""));
         const CString oldLinetypeName = CAReadLinetypeNameById(
             pEntity->linetypeId(), _T(""));
-        const CRxCmColor oldColor = pEntity->color();
         const CRxDb::LineWeight oldLineWeight = pEntity->lineWeight();
 
         if (oldLayerName.IsEmpty() || oldLinetypeName.IsEmpty())
@@ -835,10 +795,6 @@ static void CmdCASetByLayer()
                 rollbackOk = false;
             }
             if (pEntity->setLinetype(oldLinetypeName, CAXA::kFalse) != CDraft::eOk)
-            {
-                rollbackOk = false;
-            }
-            if (pEntity->setColor(oldColor, CAXA::kFalse) != CDraft::eOk)
             {
                 rollbackOk = false;
             }
