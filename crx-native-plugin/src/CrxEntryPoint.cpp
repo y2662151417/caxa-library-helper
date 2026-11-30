@@ -8,7 +8,7 @@
 #include "dbapserv.h"
 #include "dbmain.h"
 #include "dbsymtb.h"
-#include "crxmem.h"
+#include "crxutmem.h"
 #include "rxclass.h"
 
 // -----------------------------------------------------------------------------
@@ -219,10 +219,10 @@ static void CmdCALayers()
 
         if (pLayerName != NULL)
         {
-            CALayersWriteLog("Before crx_free(layer name)");
-            crx_free(pLayerName);
+            CALayersWriteLog("Before crxutDelString(layer name)");
+            crxutDelString(pLayerName);
             pLayerName = NULL;
-            CALayersWriteLog("After crx_free(layer name)");
+            CALayersWriteLog("After crxutDelString(layer name)");
         }
 
         CALayersWriteLog("Before layer color().colorIndex()");
@@ -381,7 +381,7 @@ static CString CAReadLayerNameById(
     }
     if (pName != NULL)
     {
-        crx_free(pName);
+        crxutDelString(pName);
     }
     pRecord->close();
     return result;
@@ -420,7 +420,7 @@ static CString CAReadLinetypeNameById(
     }
     if (pName != NULL)
     {
-        crx_free(pName);
+        crxutDelString(pName);
     }
     pRecord->close();
     return result;
