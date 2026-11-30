@@ -152,3 +152,15 @@
 ## 8. 新对话可直接发送的指令
 
 > 继续我的 CAXA CRX 原生插件开发。请先打开 GitHub 仓库 `y2662151417/caxa-library-helper` 的 `feature/crx-native-plugin` 分支，完整阅读根目录 `CRX_NATIVE_PLUGIN_HANDOFF.md`，严格遵守其中的项目边界和协作规则。先检查当前 GitHub Desktop 本地 Changes（上次为16个未提交文件），不要丢弃、重置或直接提交。第一项工作是核对根目录与 `crx-native-plugin/` 中重复的 C++ 源码、`.sln`、`.vcxproj` 路径和 CRX SDK 配置，确认实际工程目录后再提出清理方案。每次实质性操作都更新交接文件工作日志；没有 CAXA 2024 实机证据时，不得宣称插件功能已验证。
+
+### 2026-11-30｜新对话恢复与远程仓库核查
+
+- 重新完整读取本文件，按既定顺序先检查远程仓库，未修改任何 C++ 源码。
+- 远程开发分支 `feature/crx-native-plugin` 当前 HEAD：`b0a1e3e3ab4dba33d6caa2e5d89912ef4aaaece4`；主分支 `main` 当前 HEAD：`1485f36417753f9165f107ad961163f217bf2fac`。未对主分支执行任何写操作。
+- 读取开发分支完整 Git tree（tree SHA：`3a411817f8dc6972c520941a55c57121a6afefc3`）。远程树中没有 `CAXAHelper.sln`、`.vcxproj`、`crx-native-plugin/`、`src/CrxEntryPoint.cpp` 等 CRX 工程文件；当前远程仍保留原 Python/AHK 助手结构、原 README、CI 文件、`.gitignore` 和本交接文件。
+- 复核远程 `.gitignore`：已包含 Visual Studio 缓存、Debug/Release/x64/Win32/Intermediate、对象文件、PDB、CRX 编译输出等忽略规则。
+- 重新读取远程 `README.md`：确认该仓库原始主产品是 Python/Tk + AutoHotkey 的本地 CAXA 图库助手；README 明确禁止上传用户 EXB/DWG/DXF、图号/块名清单、数据库、模板及日志。CRX 原生插件仍是独立试验分支，不能混淆两者。
+- 重新读取可访问的 `CrxEntryPoint.cpp` 会话附件：确认其中仍只有 CAHELP、CAINFO、CALAYERS 三个只读命令的代码。该附件不能证明本地根目录和子目录的两份源码相同，也不能证明当前 Visual Studio 正在使用哪一套工程。
+- 本轮文件检索没有找到可读取的 `CAXAHelper.sln`、`CAXAHelper.vcxproj`、`CAXAHelper.cpp` 和 `StdAfx.h` 本地副本。GitHub Desktop 本地工作区和上次截图所示的 16 个 Changes 无法通过远程 GitHub 接口读取；其当前数量/内容需用户本机提供证据。
+- 因此暂不能判定哪一套工程目录权威，也没有删除、移动、覆盖、提交任何本地文件。下一步需要用户提供本地工程文件（见新对话接续指令），再对比 `.sln`、`.vcxproj`、源文件及 SDK 路径。
+- 本轮没有执行 Visual Studio 编译或 CAXA 2024 实机测试；没有宣称任何 CRX 功能通过验证。
