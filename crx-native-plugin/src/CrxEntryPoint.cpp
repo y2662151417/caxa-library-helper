@@ -51,82 +51,224 @@ static void CmdCAInfo()
 }
 
 // -----------------------------------------------------------------------------
+// CALAYERS diagnostics. Log each native API boundary so a host-side crash can
+// be localized from %TEMP%\\CAXAHelper_CALAYERS.log without relying on the
+// command line remaining visible.
+// -----------------------------------------------------------------------------
+static void CALayersWriteLog(const char* message)
+{
+    char path[MAX_PATH] = { 0 };
+    const DWORD pathLength = GetTempPathA(MAX_PATH, path);
+    if (pathLength == 0 || pathLength >= MAX_PATH)
+    {
+        strcpy_s(path, "C:\\CAXAHelper_CALAYERS.log");
+    }
+    else
+    {
+        strcat_s(path, "CAXAHelper_CALAYERS.log");
+    }
+
+    HANDLE hFile = CreateFileA(
+        path,
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+
+    DWORD bytesWritten = 0;
+    WriteFile(hFile, message, static_cast<DWORD>(lstrlenA(message)),
+        &bytesWritten, NULL);
+    const char newline[] = "\r\n";
+    WriteFile(hFile, newline, 2, &bytesWritten, NULL);
+    FlushFileBuffers(hFile);
+    CloseHandle(hFile);
+}
+
+static void CALayersWriteStatus(const char* stage, int status)
+{
+    char line[192] = { 0 };
+    sprintf_s(line, sizeof(line), "%s: %d", stage, status);
+    CALayersWriteLog(line);
+}
+
+static void CALayersShowError(LPCTSTR errorText)
+{
+    CString message;
+    message.Format(_T("%s\n\n诊断日志：\n%%TEMP%%\\CAXAHelper_CALAYERS.log"),
+        errorText);
+    ::MessageBox(NULL, (LPCTSTR)message,
+        _T("CAXA 助手 - CALAYERS 诊断"), MB_OK | MB_ICONWARNING);
+}
+
+// -----------------------------------------------------------------------------
 // CALAYERS: read layer names and color indexes from the active drawing.
-// No layer, entity, or drawing property is changed by this command.
+// The database/table/iterator sequence follows the official ObjectCRX
+// Chapter04_SymbolTable/OperateLayer sample. Names are copied into CString
+// before releasing the SDK-allocated buffer with free().
 // -----------------------------------------------------------------------------
 static void CmdCALayers()
 {
-    CRxApDocument* pDoc = (crxDocManager != NULL)
-        ? crxDocManager->mdiActiveDocument()
-        : NULL;
+    DeleteFileA(([]() -> LPCSTR {
+        static char path[MAX_PATH] = { 0 };
+        const DWORD n = GetTempPathA(MAX_PATH, path);
+        if (n == 0 || n >= MAX_PATH)
+        {
+            strcpy_s(path, "C:\\CAXAHelper_CALAYERS.log");
+        }
+        else
+        {
+            strcat_s(path, "CAXAHelper_CALAYERS.log");
+        }
+        return path;
+    })());
 
-    if (pDoc == NULL || pDoc->database() == NULL)
+    CALayersWriteLog("----- CALAYERS started -----");
+
+    CRxDbHostApplicationServices* pServices = crxdbHostApplicationServices();
+    CALayersWriteLog(pServices != NULL
+        ? "Stage 1: host application services acquired"
+        : "Failure: host application services is NULL");
+    if (pServices == NULL)
     {
-        crxutPrintf(_T("\n[CAXA 助手] 当前没有可读取的活动图纸。"));
+        CALayersShowError(_T("失败：无法取得数据库服务。"));
+        return;
+    }
+
+    CRxDbDatabase* pDatabase = pServices->workingDatabase();
+    CALayersWriteLog(pDatabase != NULL
+        ? "Stage 2: working database acquired"
+        : "Failure: working database is NULL");
+    if (pDatabase == NULL)
+    {
+        CALayersShowError(_T("失败：当前没有可用数据库。"));
         return;
     }
 
     CRxDbLayerTable* pLayerTable = NULL;
-    if (pDoc->database()->getSymbolTable(pLayerTable, CRxDb::kForRead) != CDraft::eOk
-        || pLayerTable == NULL)
+    CDraft::ErrorStatus status =
+        pDatabase->getLayerTable(pLayerTable, CRxDb::kForRead);
+    CALayersWriteStatus("getLayerTable status", static_cast<int>(status));
+    if (status != CDraft::eOk || pLayerTable == NULL)
     {
-        crxutPrintf(_T("\n[CAXA 助手] 无法读取当前图纸的图层表。"));
+        if (pLayerTable != NULL)
+        {
+            pLayerTable->close();
+        }
+        CALayersShowError(_T("失败：无法读取当前图纸的图层表。"));
         return;
     }
 
     CRxDbLayerTableIterator* pIter = NULL;
-    if (pLayerTable->newIterator(pIter) != CDraft::eOk || pIter == NULL)
+    status = pLayerTable->newIterator(pIter);
+    CALayersWriteStatus("newIterator status", static_cast<int>(status));
+    if (status != CDraft::eOk || pIter == NULL)
     {
         if (pIter != NULL)
         {
             delete pIter;
         }
         pLayerTable->close();
-        crxutPrintf(_T("\n[CAXA 助手] 无法创建图层遍历器。"));
+        CALayersShowError(_T("失败：无法创建图层遍历器。"));
         return;
     }
 
-    crxutPrintf(_T("\n========== 当前图纸图层 =========="));
     int layerCount = 0;
+    int unreadableCount = 0;
+    const int maxDisplayedLayers = 30;
+    CString layerDetails;
 
-    for (; !pIter->done(); pIter->step())
+    while (!pIter->done())
     {
+        char stage[96] = { 0 };
+        sprintf_s(stage, sizeof(stage), "Layer %d: before getRecord", layerCount + unreadableCount + 1);
+        CALayersWriteLog(stage);
+
         CRxDbLayerTableRecord* pRecord = NULL;
-        if (pIter->getRecord(pRecord, CRxDb::kForRead) != CDraft::eOk
-            || pRecord == NULL)
+        status = pIter->getRecord(pRecord, CRxDb::kForRead);
+        CALayersWriteStatus("iterator getRecord status", static_cast<int>(status));
+        if (status != CDraft::eOk || pRecord == NULL)
         {
             if (pRecord != NULL)
             {
                 pRecord->close();
             }
+            ++unreadableCount;
+            pIter->step();
             continue;
         }
 
         CxCHAR* pLayerName = NULL;
-        pRecord->getName(pLayerName);
-        const int colorIndex = pRecord->color().colorIndex();
+        CALayersWriteLog("Before layer record getName");
+        const CDraft::ErrorStatus nameStatus = pRecord->getName(pLayerName);
+        CALayersWriteStatus("layer record getName status", static_cast<int>(nameStatus));
 
-        crxutPrintf(_T("\n%3d. 图层：%s    颜色索引：%d"),
-            layerCount + 1,
-            (pLayerName != NULL) ? pLayerName : _T("(无法读取名称)"),
-            colorIndex);
+        CString layerName(_T("(无法读取名称)"));
+        if (nameStatus == CDraft::eOk && pLayerName != NULL && pLayerName[0] != 0)
+        {
+            layerName = pLayerName;
+        }
+        CALayersWriteLog("Layer name copied to CString");
 
         if (pLayerName != NULL)
         {
             free(pLayerName);
+            pLayerName = NULL;
+        }
+        CALayersWriteLog("Layer name buffer released");
+
+        CALayersWriteLog("Before layer color().colorIndex()");
+        const int colorIndex = pRecord->color().colorIndex();
+        CALayersWriteLog("After layer color().colorIndex()");
+
+        ++layerCount;
+        if (layerCount <= maxDisplayedLayers)
+        {
+            CString line;
+            line.Format(_T("%d. 图层：%s    颜色索引：%d\n"),
+                layerCount, (LPCTSTR)layerName, colorIndex);
+            layerDetails += line;
         }
 
+        CALayersWriteLog("Before layer record close");
         pRecord->close();
-        ++layerCount;
+        CALayersWriteLog("After layer record close");
+
+        pIter->step();
     }
 
+    CALayersWriteLog("Before iterator delete");
     delete pIter;
+    CALayersWriteLog("After iterator delete");
+
+    CALayersWriteLog("Before layer table close");
     pLayerTable->close();
+    CALayersWriteLog("After layer table close");
 
-    crxutPrintf(_T("\n图层总数：%d"), layerCount);
-    crxutPrintf(_T("\n=================================="));
+    CALayersWriteStatus("Final layer count", layerCount);
+    CALayersWriteStatus("Final unreadable record count", unreadableCount);
+
+    if (layerDetails.IsEmpty())
+    {
+        layerDetails = _T("(没有读取到图层记录。)");
+    }
+
+    CString resultText;
+    resultText.Format(
+        _T("图层读取完成。\n图层记录总数：%d\n读取失败记录数：%d"
+           "\n\n图层名称与颜色索引（最多显示前30项）：\n%s"
+           "\n\n本命令仅读取图层信息，没有修改图纸。"
+           "\n\n诊断日志：\n%%TEMP%%\\CAXAHelper_CALAYERS.log"),
+        layerCount, unreadableCount, (LPCTSTR)layerDetails);
+
+    ::MessageBox(NULL, (LPCTSTR)resultText,
+        _T("CAXA 助手 - CALAYERS 诊断"), MB_OK | MB_ICONINFORMATION);
 }
-
 
 // -----------------------------------------------------------------------------
 // Shared diagnostics and entity-property readers.
