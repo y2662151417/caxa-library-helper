@@ -164,3 +164,14 @@
 - 本轮文件检索没有找到可读取的 `CAXAHelper.sln`、`CAXAHelper.vcxproj`、`CAXAHelper.cpp` 和 `StdAfx.h` 本地副本。GitHub Desktop 本地工作区和上次截图所示的 16 个 Changes 无法通过远程 GitHub 接口读取；其当前数量/内容需用户本机提供证据。
 - 因此暂不能判定哪一套工程目录权威，也没有删除、移动、覆盖、提交任何本地文件。下一步需要用户提供本地工程文件（见新对话接续指令），再对比 `.sln`、`.vcxproj`、源文件及 SDK 路径。
 - 本轮没有执行 Visual Studio 编译或 CAXA 2024 实机测试；没有宣称任何 CRX 功能通过验证。
+
+
+### 2026-11-30｜检查用户上传的 CRX(1).zip
+
+- 用户上传文件 `CRX(1).zip`（5,234,655 bytes）。使用 Python `zipfile` 读取，压缩包 CRC 检查通过；共 612 个条目，其中 556 个文件。
+- 压缩包唯一顶层目录为 `CRX/`，内容结构为 `Doc/`、`Inc/`、`Lib/`、`ObjectCRX_Samples/`、`Wizard/`。包含 ObjectCRX 帮助文档、CRX 头文件、7 个 SDK .lib、官方示例工程及 VS2019 向导程序。
+- 归档内可见 3 个 .sln（`crxInc.sln`、`ElipsJig.sln`、`CrxSamples.sln`）和 37 个 .vcxproj，均属于 SDK include 工程或 ObjectCRX 官方示例；没有 `CAXAHelper.sln`、`CAXAHelper.vcxproj`、`crx-native-plugin/`、此前截图中根目录/子目录的项目副本，也没有此前记录的开发阶段说明文件。
+- 因此本次上传的是 **CAXA ObjectCRX SDK/示例包，不是 CAXAHelper 插件工程工作区**。不能据此比较用户工程根目录与 `crx-native-plugin/` 两套副本，也不能判断 Visual Studio 当前打开的项目路径。
+- 本轮仅在压缩包内检查目录和文件清单，未将 SDK 解压进仓库、未复制或上传 SDK 头文件/库/向导、未修改任何 C++ 源码，也未触碰用户 GitHub Desktop Changes。
+- 重要保护：该压缩包含 SDK 文档、头文件、静态库和可执行向导；不应提交到公开 GitHub 仓库或纳入插件源码发布包。开发时使用用户本机已安装的 SDK 路径即可。
+- 下一步：请用户重新压缩其实际 Visual Studio 插件工程目录（应能看到 `CAXAHelper.sln` 和对应 `.vcxproj`，以及根目录与 `crx-native-plugin/` 两套待核对源码，如确实同时存在）。可保留工程源码、项目配置和说明文档；排除整个 SDK 安装目录、`Inc/`、`Lib/`、官方 Samples、SDK 安装程序、构建产物、真实图纸和本机数据。收到正确工程包后再比较路径、内容哈希和项目引用。
