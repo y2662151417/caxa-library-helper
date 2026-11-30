@@ -4,8 +4,6 @@
 #include "crxdocman.h"
 #include "dbapserv.h"
 #include "dbsymtb.h"
-#include "dbcolor.h"
-#include "rxclass.h"
 
 // -----------------------------------------------------------------------------
 // CAHELP: list the commands currently provided by this development build.
@@ -16,7 +14,7 @@ static void CmdCAHelp()
     crxutPrintf(_T("\nCAHELP      - 显示助手命令说明"));
     crxutPrintf(_T("\nCAINFO      - 读取当前图纸名称和完整路径"));
     crxutPrintf(_T("\nCALAYERS    - 读取当前图纸的图层名称和颜色索引"));
-    crxutPrintf(_T("\nCAENTITIES  - 只读统计模型空间实体及其图层、颜色、线型和线宽"));
+    crxutPrintf(_T("\nCAENTITIES  - 诊断版：只读统计模型空间实体数量"));
     crxutPrintf(_T("\n当前版本仅执行读取操作，不修改图纸。"));
     crxutPrintf(_T("\n=============================="));
 }
@@ -131,27 +129,27 @@ static void CmdCALayers()
 // -----------------------------------------------------------------------------
 static void CmdCAEntities()
 {
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
 
     CRxDbHostApplicationServices* pServices = crxdbHostApplicationServices();
     if (pServices == NULL)
     {
-        crxutPrintf(_T("\\n[CAENTITIES诊断] 失败：无法取得数据库服务。"));
+        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法取得数据库服务。"));
         return;
     }
 
     CRxDbDatabase* pDatabase = pServices->workingDatabase();
     if (pDatabase == NULL)
     {
-        crxutPrintf(_T("\\n[CAENTITIES诊断] 失败：当前没有可用数据库。"));
+        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：当前没有可用数据库。"));
         return;
     }
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
 
     CRxDbBlockTable* pBlockTable = NULL;
     CDraft::ErrorStatus status =
         pDatabase->getBlockTable(pBlockTable, CRxDb::kForRead);
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pBlockTable == NULL)
@@ -160,7 +158,7 @@ static void CmdCAEntities()
         {
             pBlockTable->close();
         }
-        crxutPrintf(_T("\\n[CAENTITIES诊断] 失败：无法读取块表。"));
+        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法读取块表。"));
         return;
     }
 
@@ -169,7 +167,7 @@ static void CmdCAEntities()
         CRXDB_MODEL_SPACE, pModelSpace, CRxDb::kForRead);
     pBlockTable->close();
 
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pModelSpace == NULL)
@@ -178,13 +176,13 @@ static void CmdCAEntities()
         {
             pModelSpace->close();
         }
-        crxutPrintf(_T("\\n[CAENTITIES诊断] 失败：无法打开模型空间。"));
+        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法打开模型空间。"));
         return;
     }
 
     CRxDbBlockTableRecordIterator* pEntityIter = NULL;
     status = pModelSpace->newIterator(pEntityIter, true, true);
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pEntityIter == NULL)
@@ -194,7 +192,7 @@ static void CmdCAEntities()
             delete pEntityIter;
         }
         pModelSpace->close();
-        crxutPrintf(_T("\\n[CAENTITIES诊断] 失败：无法创建实体遍历器。"));
+        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法创建实体遍历器。"));
         return;
     }
 
@@ -226,10 +224,10 @@ static void CmdCAEntities()
     delete pEntityIter;
     pModelSpace->close();
 
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
-    crxutPrintf(_T("\\n模型空间实体总数：%d"), entityCount);
-    crxutPrintf(_T("\\n读取失败数量：%d"), unreadableCount);
-    crxutPrintf(_T("\\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
+    crxutPrintf(_T("\n模型空间实体总数：%d"), entityCount);
+    crxutPrintf(_T("\n读取失败数量：%d"), unreadableCount);
+    crxutPrintf(_T("\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
 }
 // -----------------------------------------------------------------------------
 // CRX application entry point and command registration.
