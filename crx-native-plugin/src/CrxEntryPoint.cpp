@@ -758,8 +758,8 @@ static void CmdCASetByLayer()
         crxedSSFree(selectionSet);
         CString message;
         message.Format(
-            _T("选择集共 %ld 个对象，其中没有颜色索引为 %d 的实体。\n没有修改图纸。"),
-            selectedCount, sourceColorIndex);
+            _T("选择集共 %ld 个对象；预检无法读取 %d 个。\n其余可读取对象中没有颜色索引为 %d 的实体。\n没有修改图纸。"),
+            selectedCount, preflightUnreadableCount, sourceColorIndex);
         CAEntitiesShowMessage(message, _T("CAXA 助手 - CASETBYLAYER"));
         return;
     }
