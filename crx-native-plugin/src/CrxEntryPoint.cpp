@@ -625,6 +625,22 @@ static void CmdCASelectEntities()
 // -----------------------------------------------------------------------------
 static void CmdCASetByLayer()
 {
+    int sourceColorIndex = 0;
+    if (crxedGetInt(_T("\n输入要处理的源颜色索引（1-254）："),
+        &sourceColorIndex) != RTNORM)
+    {
+        return;
+    }
+    // The current CAXA test returned raw color index 255 for a ByLayer entity.
+    // Exclude 255 here rather than guessing whether it represents ACI 255 or ByLayer.
+    if (sourceColorIndex < 1 || sourceColorIndex > 254)
+    {
+        CAEntitiesShowMessage(
+            _T("源颜色索引必须为 1-254。\n当前版本暂不接受 255，以避免把测试中出现的 ByLayer 原始值误当作普通颜色。"),
+            _T("CAXA 助手 - CASETBYLAYER"));
+        return;
+    }
+
     CxCHAR targetLayerName[256] = { 0 };
     if (crxedGetStringB(CAXA::kFalse,
         _T("\n输入已存在的目标图层名称："), targetLayerName,
@@ -695,16 +711,67 @@ static void CmdCASetByLayer()
         return;
     }
 
+    // Preflight the selection read-only. Only objects whose API color index
+    // exactly matches the requested source color are eligible for modification.
+    int matchingCount = 0;
+    int preflightUnreadableCount = 0;
+    for (long i = 0; i < selectedCount; ++i)
+    {
+        crx_name entityName = { 0, 0 };
+        if (crxedSSName(selectionSet, i, entityName) != RTNORM)
+        {
+            ++preflightUnreadableCount;
+            continue;
+        }
+
+        CRxDbObjectId entityId;
+        status = crxdbGetObjectId(entityId, entityName);
+        if (status != CDraft::eOk)
+        {
+            ++preflightUnreadableCount;
+            continue;
+        }
+
+        CRxDbEntity* pEntity = NULL;
+        status = crxdbOpenCRxDbEntity(pEntity, entityId, CRxDb::kForRead);
+        if (status != CDraft::eOk || pEntity == NULL)
+        {
+            if (pEntity != NULL)
+            {
+                pEntity->close();
+            }
+            ++preflightUnreadableCount;
+            continue;
+        }
+
+        if (static_cast<int>(pEntity->colorIndex()) == sourceColorIndex)
+        {
+            ++matchingCount;
+        }
+        pEntity->close();
+    }
+
+    if (matchingCount <= 0)
+    {
+        crxedSSFree(selectionSet);
+        CString message;
+        message.Format(
+            _T("选择集共 %ld 个对象，其中没有颜色索引为 %d 的实体。\n没有修改图纸。"),
+            selectedCount, sourceColorIndex);
+        CAEntitiesShowMessage(message, _T("CAXA 助手 - CASETBYLAYER"));
+        return;
+    }
+
     CString confirmText;
     confirmText.Format(
-        _T("即将修改当前选择集中的 %ld 个对象：\n"
+        _T("即将检查当前选择集中的 %ld 个对象。\n"
+           "源颜色索引：%d；匹配对象：%d\n"
            "目标图层：%s\n"
-           "颜色：随层（ByLayer）\n"
-           "线型：随层（ByLayer）\n"
-           "线宽：随层（ByLayer）\n\n"
-           "只会修改选中的实体，不修改块内嵌套子实体。\n"
-           "不会自动保存图纸。确认继续？"),
-        selectedCount, targetLayerName);
+           "颜色、线型、线宽将设为随层（ByLayer）。\n\n"
+           "只修改匹配源颜色的已选实体，不修改块内嵌套子实体。\n"
+           "线型比例保持原值；图纸不会自动保存。\n"
+           "确认继续？"),
+        selectedCount, sourceColorIndex, matchingCount, targetLayerName);
 
     if (::MessageBox(NULL, (LPCTSTR)confirmText,
         _T("确认修改当前选择集"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
@@ -725,6 +792,7 @@ static void CmdCASetByLayer()
     }
 
     int modifiedCount = 0;
+    int skippedCount = 0;
     int failedCount = 0;
     int partialRollbackCount = 0;
 
@@ -757,6 +825,16 @@ static void CmdCASetByLayer()
             continue;
         }
 
+        // Re-check the color after opening for write in case the drawing changed
+        // between preflight and modification.
+        const int currentColorIndex = static_cast<int>(pEntity->colorIndex());
+        if (currentColorIndex != sourceColorIndex)
+        {
+            pEntity->close();
+            ++skippedCount;
+            continue;
+        }
+
         const CString oldLayerName = CAReadLayerNameById(
             pEntity->layerId(), _T(""));
         const CString oldLinetypeName = CAReadLinetypeNameById(
@@ -767,7 +845,7 @@ static void CmdCASetByLayer()
         {
             pEntity->close();
             ++failedCount;
-            CAEntitiesWriteLog("Skipped selected entity: original layer/linetype could not be read for rollback");
+            CAEntitiesWriteLog("Skipped matching entity: original layer/linetype could not be read for rollback");
             continue;
         }
 
@@ -775,20 +853,22 @@ static void CmdCASetByLayer()
             pEntity->setLayer(targetLayerName, CAXA::kFalse, false);
         const CDraft::ErrorStatus linetypeStatus =
             pEntity->setLinetype(_T("ByLayer"), CAXA::kFalse);
-        const CDraft::ErrorStatus colorStatus =
-            pEntity->setColor(byLayerColor, CAXA::kFalse);
         const CDraft::ErrorStatus lineWeightStatus =
             pEntity->setLineWeight(CRxDb::kLnWtByLayer, CAXA::kFalse);
+        const CDraft::ErrorStatus colorStatus =
+            pEntity->setColor(byLayerColor, CAXA::kFalse);
 
         if (layerStatus == CDraft::eOk
             && linetypeStatus == CDraft::eOk
-            && colorStatus == CDraft::eOk
-            && lineWeightStatus == CDraft::eOk)
+            && lineWeightStatus == CDraft::eOk
+            && colorStatus == CDraft::eOk)
         {
             ++modifiedCount;
         }
         else
         {
+            // The source filter restricts the original color to a numeric ACI
+            // index (1-254), so setColorIndex can restore that original value.
             bool rollbackOk = true;
             if (pEntity->setLayer(oldLayerName, CAXA::kFalse, false) != CDraft::eOk)
             {
@@ -799,6 +879,11 @@ static void CmdCASetByLayer()
                 rollbackOk = false;
             }
             if (pEntity->setLineWeight(oldLineWeight, CAXA::kFalse) != CDraft::eOk)
+            {
+                rollbackOk = false;
+            }
+            if (pEntity->setColorIndex(
+                static_cast<CAXA::UInt16>(sourceColorIndex), CAXA::kFalse) != CDraft::eOk)
             {
                 rollbackOk = false;
             }
@@ -821,12 +906,16 @@ static void CmdCASetByLayer()
 
     CString resultText;
     resultText.Format(
-        _T("执行完成。\n选择对象：%ld\n成功修改：%d\n失败/已回滚：%d\n回滚不完整：%d"
+        _T("执行完成。\n选择对象：%ld\n源颜色索引：%d\n匹配对象：%d\n成功修改：%d"
+           "\n未匹配/跳过：%d\n失败/已回滚：%d\n回滚不完整：%d"
            "\n\n修改内容：目标图层 + 颜色/线型/线宽随层。"
            "\n线型比例保持原值；图纸未自动保存。"),
-        selectedCount, modifiedCount, failedCount, partialRollbackCount);
+        selectedCount, sourceColorIndex, matchingCount, modifiedCount,
+        skippedCount, failedCount, partialRollbackCount);
 
+    CAEntitiesWriteStatus("CASETBYLAYER matching count", matchingCount);
     CAEntitiesWriteStatus("CASETBYLAYER modified count", modifiedCount);
+    CAEntitiesWriteStatus("CASETBYLAYER skipped count", skippedCount);
     CAEntitiesWriteStatus("CASETBYLAYER failed count", failedCount);
     CAEntitiesWriteStatus("CASETBYLAYER partial rollback count", partialRollbackCount);
     CAEntitiesShowMessage(resultText, _T("CAXA 助手 - CASETBYLAYER"));
