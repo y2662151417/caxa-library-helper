@@ -366,3 +366,14 @@ CAXA 助手开发阶段（按顺序实施）
 - 在空白测试图中先运行 CAHELP、CAINFO，再运行 CALAYERS 一次。
 - 若成功，检查结果窗口中的图层数和名称；若再次闪退，不要重试，直接读取 `%TEMP%\\CAXAHelper_CALAYERS.log`，提供最后 20 行。日志最后一条阶段记录用于定位崩溃发生在何种 SDK 调用附近。
 - 本轮只读图层数据，不修改图纸；没有要求用户增加或删除图元。
+
+
+### 2026-11-30｜按用户实际安装环境恢复 v142 工具集
+
+- 用户确认本机此前安装的是 Visual Studio 2019 的 v142 工具集，并未安装 v143 对应组件。
+- 上一轮将 Debug/Release 统一改为 v143 的配置不符合用户实际环境；用户在 VS2022 IDE 中重新生成 Release|x64 时，出现 MSB8041（项目需要 MFC 库）。
+- 已将 `CAXAHelper.vcxproj` 中 Debug|x64 与 Release|x64 的 `PlatformToolset` 均恢复为 `v142`，与用户已安装的工具集保持一致。
+- `WindowsTargetPlatformVersion` 仍保持 `10.0.22621.0`，没有改动 CRX SDK 路径、MFC 链接方式、运行库或 CALAYERS 源码。
+- 工程配置修正提交：`685130f0db5f66798a566c8e7cefa743d2a2ecf9`。
+- 下一步：用户同步 `feature/crx-native-plugin` 后，确认项目属性中平台工具集显示 VS2019 (v142)，再执行 Release|x64 重新生成。
+- 若仍报 MSB8041，则需在 Visual Studio Installer 的“单个组件”中核实是否安装了 **v142 对应的 MFC（x86/x64）组件**；v142 编译工具集与 v142 MFC 库是两个独立组件。此时不要切回 v143，也不要修改源代码。
