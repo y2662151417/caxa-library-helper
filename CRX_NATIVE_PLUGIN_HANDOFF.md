@@ -203,3 +203,25 @@
 2. 先把该工程的源码、`.sln`、`.vcxproj` 和开发说明以经过筛选的源码文件形式纳入远程 `feature/crx-native-plugin`，排除 `.vs/`、`build/`、`.user`、日志及缓存。由于这些文件目前只存在于用户本地工作区/上传归档，执行远程新增前应先明确告知提交范围；不得误称它们已经在 GitHub。
 3. 同步后，用户在 CAXA 2024 模块管理器中加载 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`，依次实测 `CAHELP`、`CAINFO`、`CALAYERS`，使用自制虚构测试图。将正式插件加载结果与 Hello1 示例结果分开记录。
 4. 正式插件只读命令通过实机验证后，进入阶段 2：先实现图层/实体属性读取、统计和预览，再评估写操作；写操作必须有明确作用范围、预览/确认、撤销与失败处理，并先在图纸副本测试。
+
+
+### 2026-11-30｜核对 ObjectCRX SDK 中与阶段 2 相关的官方接口
+
+- 从此前用户提供的 ObjectCRX SDK 归档 `CRX(1).zip` 中读取官方示例源码与头文件；没有将 SDK 内容复制进仓库。
+- 已核对的官方示例：
+  - `ObjectCRX_Samples/Chapter02_BasicObjects/GetEntsOnLayer/CrxEntryPoint.cpp`：示范取得图层 ID、遍历模型空间块表记录、读取实体的 `layerId()`，并按实体类型转换。
+  - `ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp`：示范图层表 `getLayerTable`、`has/getAt`、图层记录的颜色/线型/线宽读取，以及写入接口。示例中的写操作只作 API 参考，不能照搬到第一版只读功能。
+  - `ObjectCRX_Samples/Chapter05_CRXed/SelectionSet/CrxEntryPoint.cpp` 与 `PubFunction.cpp`：示范 `crxedSSGet`、选择集长度/对象读取和释放。
+- 已核对的 SDK 头文件声明：
+  - `Inc/dbmain.h`：数据库的 `getLayerTable`、`getBlockTable`；`CRxDbEntity` 的 `layer()/layerId()`、`colorIndex()`、`linetype()/linetypeId()`、`linetypeScale()`、`lineWeight()`，以及对应 set 方法。
+  - `Inc/dbsymtb.h`：图层表迭代器、图层表记录和块表记录迭代器接口；块表记录迭代器可取得实体。
+  - `Inc/crxedcds.h`：交互选择集接口 `crxedSSGet`、`crxedSSLength`、`crxedSSName`、`crxedSSFree`。
+- 阶段 2 的 API 路径已有官方样例和头文件依据：先从模型空间只读遍历实体，采集实体类型、图层、颜色、线型和线宽等属性，形成统计/预览；后续再评估用户选择集操作。
+- 安全实现要求：只读扫描统一以 `CRxDb::kForRead` 打开数据库对象；逐项检查 API 返回状态和空指针；正确关闭对象、表和迭代器；不调用 set 方法、不保存/修改图纸。官方示例包含写操作和个别示例性代码，不应未经核对直接复制。
+- 本轮只进行 SDK 示例/头文件核对和文档记录，没有修改 C++ 源码，没有编译或运行 CAXA，也没有宣称接口已在 CAXA 2024 实机通过。
+
+#### 阶段 2 的实施顺序
+
+1. 先在 CAXA 2024 中加载正式插件 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`，而不是此前已验证的 `Hello1.crx`；测试 `CAHELP`、`CAINFO`、`CALAYERS`。
+2. 正式插件命令通过后，再新增独立只读命令进行模型空间实体属性扫描与汇总预览。
+3. 用自制测试图核对实体数量、图层、颜色、线型和线宽；测试结果正确后，才进入选择集与写操作设计。
