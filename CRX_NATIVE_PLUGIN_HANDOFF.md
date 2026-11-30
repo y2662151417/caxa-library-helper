@@ -323,3 +323,14 @@
   - 提交：`b5373babc3348111f0bb37afb9c6af97779c9153`
 - 已重新读取远程 `CrxEntryPoint.cpp`，确认颜色方法判断和记录关闭分支已进入远程源码。
 - 这些是源码静态复核，不是编译或运行测试；当前仍**等待用户本机 Fetch/Pull、Release x64 编译和 CAXA 2024 的 CAENTITIES 实测**。
+
+
+### 2026-11-30｜处理用户报告的 C++ 字符串编译错误
+
+- 用户提供 Visual Studio 错误列表截图：CrxEntryPoint.cpp 报告 19 个错误、1 个警告；可辨认的主要错误为 C1057（宏展开意外结束）和多条 C2001（常量中有换行符）。截图中可见代码段不能单独证明根因。
+- 按本交接规则重新读取远程 feature/crx-native-plugin 的完整 crx-native-plugin/src/CrxEntryPoint.cpp、StdAfx.h 和 CAXAHelper.vcxproj。远程源文件中第 15、17 行等字符串字面量的引号和括号闭合正常；文件为 UTF-8 文本且没有 UTF-8 BOM。项目原先未给 C++ 编译器显式指定源代码字符集。
+- CAXAHelper.vcxproj 的 Debug|x64 与 Release|x64 两组 ClCompile 配置均新增 /utf-8 编译选项，避免 MSVC 按本机代码页 936 解释 UTF-8 源码；保留原有 v143/v142 工具集、MFC、SDK include/lib 和其他设置不变。
+- 远程提交：85d927ec76cfe02e0ec2177babfd395c9878a117。
+- 这是针对截图中 C4819 编码警告及 C2001/C1057 连锁解析错误的合理修复尝试；尚未有用户本机重新编译结果，不能确认这些错误已消失，也不能把编码问题认定为唯一根因。
+- 本轮未修改 C++ 逻辑、未改 main、未删除或覆盖本地重复工程文件，也未执行 Windows 编译或 CAXA 实机测试。
+- 下一步：用户在 GitHub Desktop 的 feature/crx-native-plugin 分支执行 Fetch origin → Pull origin；确认 Visual Studio 打开的解决方案完整路径为 E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln，然后执行 Release|x64 重新生成。若仍报错，需提供错误列表中第一条 C2001 双击后定位的完整代码行，以及“输出”窗口中第一条 error C... 及其前后几行；同时确认编译的源文件完整路径确为 ...\\crx-native-plugin\\src\\CrxEntryPoint.cpp，不要继续随机截取代码。
