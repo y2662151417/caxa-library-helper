@@ -886,3 +886,26 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 当前源码在释放点前后分别写入日志：`Before crx_free(layer name)`、`After crx_free(layer name)`。最新 `%TEMP%\\CAXAHelper_CALAYERS.log` 的最后一行可判断是否在该释放调用附近退出，但若日志停在 Before，也不能单凭此证明 crx_free 的契约错误，仍需考虑此前堆破坏。
 - 下一步只收集本次最新日志全文/最后 30 行；重点确认最后一条是否为 `Before crx_free(layer name)`，以及是否出现 `After crx_free(layer name)`。在日志核对前不再改代码、不改变运行库、不切换释放函数。
 - 已知事实：此前跳过释放的诊断版读取13个图层且不闪退；当前改为 `crx_free` 后闪退。两次对照表明释放操作/其时机与故障高度相关，但仍不足以判定正确释放器。
+
+
+### 2026-11-30｜进一步核查：getName 字符串应优先验证 crxutDelString
+
+#### SDK 原始文件的直接证据（CRX(2).zip）
+- `CRX/Inc/crxChar.h` 第26行：`typedef wchar_t CxCHAR;`。
+- `CRX/Inc/crxutmem.h` 第37–44行：提供 `crxutDelString(char*&)` 与 `crxutDelString(wchar_t*&)`，两者都转调 `crxutDelBuffer`；本项目的 `CxCHAR*` 实际匹配 wchar_t 重载。
+- `CRX/Inc/crxutmem.h` 第19–25行：`crxutNewString` 与 `crxutDelBuffer` 构成 SDK 自己的字符串/缓冲区 API。
+- `CRX/Inc/crxDefine.h` 第271行：`acutDelString` 明确映射到 `crxutDelString`。同文件第705–706行另将 `acad_malloc/acad_free` 映射到 `crx_malloc/crx_free`，两组是不同 API。
+- `CRX/Inc/crxmem.h` 第15–17行明确称通用 `crx_malloc/crx_free` 已 deprecated，推荐改用新的 buffer API。
+- `CRX/Lib/CrxEdApi.lib` 中可检出 `crxutDelBuffer` 导入符号；项目已链接 `CrxEdApi.lib`。所以 `crxutDelString` 的底层释放入口在当前 SDK 链接配置中可用。
+- `dbsymtb.h` 的 getName 输出参数为 `CxCHAR*&`，但头文件未明确记载所有权；官方 OperateLayer 示例用 `free()`，与 SDK 中新式字符串 API 并不完全一致。故 crxutDelString 是比 crx_free 更符合 SDK 字符串 API 设计的下一项验证候选，仍需实机确认，不能先验保证。
+
+#### 本轮源码调整
+- 显式包含 `crxutmem.h`。
+- CALAYERS：`crx_free(pLayerName)` 改为 `crxutDelString(pLayerName)`，保留 Before/After 日志。
+- CAReadLayerNameById、CAReadLinetypeNameById：两处 `crx_free(pName)` 改为 `crxutDelString(pName)`。
+- 未修改任何其他命令、工程运行库或工具集。
+
+#### 实机测试边界
+- 上一版 `crx_free` 候选已在用户机器上确认崩溃于调用内部（日志止于 Before）。
+- 本版必须先 Release|x64 编译，再仅测试一次 CALAYERS。若仍在 Before/After 之间闪退，停止并回收日志；不能继续轮换释放器。
+- CAReadLayerNameById/CAReadLinetypeNameById 的变更仍需后续实体命令验证。
