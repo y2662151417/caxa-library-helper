@@ -245,7 +245,7 @@ static CString CAReadLayerNameById(
         return result;
     }
 
-    status = pIter->seek(targetId);
+    status = static_cast<CRxDbSymbolTableIterator*>(pIter)->seek(targetId);
     CAEntitiesWriteStatus("layer seek(ObjectId) status", static_cast<int>(status));
     if (status == CDraft::eOk)
     {
@@ -302,7 +302,7 @@ static CString CAReadLinetypeNameById(
         return result;
     }
 
-    status = pIter->seek(targetId);
+    status = static_cast<CRxDbSymbolTableIterator*>(pIter)->seek(targetId);
     CAEntitiesWriteStatus("linetype seek(ObjectId) status", static_cast<int>(status));
     if (status == CDraft::eOk)
     {
