@@ -264,3 +264,52 @@
 - 本轮只完成远程提交核验和交接日志更新，没有修改 C++ 源码，没有执行本地 Windows 编译，也没有进行 CAXA 2024 实机测试。
 - 当前远程工程已具备可直接修改的已跟踪源码路径。后续对这 8 个已跟踪文件的修改可以直接提交到 `feature/crx-native-plugin`，用户在 GitHub Desktop Fetch/Pull 即可同步，无须再次下载完整工程。
 - 下一步严格按阶段顺序：用户在本机确认本地分支已 Push 同步后，加载正式插件 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`（不是 `Hello1.crx`），依次测试 `CAHELP`、`CAINFO`、`CALAYERS`。记录每条命令的实际结果；正式插件未通过这一步前，不新增实体扫描命令。
+
+
+### 2026-11-30｜正式插件基础命令初步实测；加入 CAENTITIES 只读实体扫描
+
+#### 用户实测反馈
+
+- 用户在 CAXA 2024 中加载正式插件 `CAXAHelper.crx` 后，依次输入 `CAHELP`、`CAINFO`、`CALAYERS`，反馈三个命令“都有反应”。
+- 用户截图可见 CAXA 状态栏出现图层相关信息；命令行完整输出因弹出速度较快而未被完整留存。
+- 因此当前仅记录为**命令已被触发的初步烟雾测试**。尚未核对 CAINFO 的标题/路径内容，也未逐项核验 CALAYERS 的完整图层清单；不得将输出准确性标记为完全通过。
+
+#### SDK API 复核
+
+- 重新从用户上传的 ObjectCRX SDK 压缩包读取官方样例和头文件：
+  - `ObjectCRX_Samples/Chapter02_BasicObjects/GetEntsOnLayer/CrxEntryPoint.cpp`
+  - `Inc/dbmain.h`、`Inc/dbsymtb.h`、`Inc/dbid.h`、`Inc/crxdb.h`、`Inc/rxclass.h`
+- 确认只读模型空间扫描所需接口：
+  - `CRxDbDatabase::getSymbolTable(..., CRxDb::kForRead)`
+  - `CRxDbBlockTable::getAt(CRXDB_MODEL_SPACE, ..., CRxDb::kForRead)`
+  - `CRxDbBlockTableRecord::newIterator(...)`
+  - `CRxDbBlockTableRecordIterator::getEntity(..., CRxDb::kForRead)`
+  - 实体属性：`layerId()`、`colorIndex()`、`linetypeId()`、`lineWeight()`、`isA()->name()`
+  - 图层/线型表记录通过 ObjectId 建立只读属性名称映射；`CRxDbObjectId` 在 SDK 头文件中定义了比较运算符，可用作 `std::map` 键。
+  - 线宽枚举值：`kLnWtByLayer=-1`、`kLnWtByBlock=-2`、`kLnWtByLwDefault=-3`；其他数值单位为 1/100 mm。
+- 官方 GetEntsOnLayer 示例使用写模式修改实体；本次实现没有照搬写模式，所有表和实体均以 `CRxDb::kForRead` 打开，未调用任何 set*/erase 方法。
+
+#### 本轮远程源码修改
+
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`，远程提交：
+  - `883b651356499e80be633f576556775e2f69a4e6`
+  - 新增命令 `CAENTITIES`，并将其加入 `CAHELP` 帮助输出和命令注册。
+  - 读取当前活动图纸的模型空间实体；统计实体总数和按图层分布。
+  - 最多逐项显示前 30 个实体的类型、图层、颜色索引/模式、线型名称、线宽模式/数值；其余实体只计数，限制命令行输出长度。
+  - 同时显示包含实体的图层的默认颜色、线型和线宽。
+  - 当前范围明确限制为模型空间；不递归块定义内部对象，不扫描布局空间。
+  - 增加表/迭代器/实体的状态与空指针检查，并按只读方式打开对象。
+- 修改 `crx-native-plugin/docs/开发阶段说明.txt`，远程提交：
+  - `1e630c992d8d35a87c34be76a3f6c648243bed4f`
+  - 记录 CAENTITIES 的功能范围、API 依据和待验证状态。
+- 以上为 GitHub 远程源码修改；用户本机尚需 Fetch/Pull 才能取得最新代码。
+- 本轮没有修改根目录重复工程，没有修改 `main`，没有删除任何用户文件，也没有提交 SDK、构建产物或图纸。
+
+#### 验证状态与下一步
+
+- **尚未完成本机编译验证。** 本环境无法运行用户 Windows 上的 Visual Studio/CAXA 编译链；不能声称新代码已经编译成功。
+- 用户下一步：GitHub Desktop 对 `feature/crx-native-plugin` 执行 Fetch origin，再 Pull origin；用 `crx-native-plugin/CAXAHelper.sln` 打开正式工程，选择 `Release | x64`，重新生成。
+- 生成成功后，在 CAXA 2024 模块管理器中重新加载新生成的 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`，运行 `CAHELP` 确认帮助中出现 `CAENTITIES`，再运行 `CAENTITIES`。
+- 使用自制测试图验证。若当前图纸确实没有模型空间实体，输出 0 不代表程序失败；布局空间和块定义内部对象暂不在本命令范围。
+- 用户需保留完整命令历史（CAXA 命令历史窗口/文本窗口）或截图；若发生编译错误，先提供错误列表和第一条错误，不继续增加功能。
+- 只有 CAENTITIES 编译并实机运行通过后，才进入下一项选择集功能设计；暂不实现写操作、颜色归层、删除重线或块创建。
