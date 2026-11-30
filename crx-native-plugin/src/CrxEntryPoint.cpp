@@ -157,7 +157,7 @@ static const CxCHAR* CAColorModeLabel(int colorIndex)
     }
     if (colorIndex >= 1 && colorIndex <= 255)
     {
-        return _T("ACI");
+        return _T("索引色(真彩色未区分)");
     }
     return _T("其他");
 }

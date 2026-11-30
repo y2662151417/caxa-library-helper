@@ -357,7 +357,7 @@
 
 - 修改 crx-native-plugin/src/CrxEntryPoint.cpp：
   - 将实体颜色读取从 pEntity->color() 改为导入库实际导出的 pEntity->colorIndex()。
-  - 按索引识别 0=ByBlock、256=ByLayer、1–255=ACI。
+  - 按索引确认 0=ByBlock、256=ByLayer；1–255 仅标记为索引色，不判断是否为 TrueColor。
   - 明确注明该接口路径无法可靠区分 TrueColor，不再把实体颜色对象模式判断建立在未导出的函数上。
   - 其他实体扫描、图层统计、线型/线宽读取及只读行为保持不变。
 - 修改 crx-native-plugin/docs/开发阶段说明.txt，同步记录实体颜色读取限制。
@@ -369,3 +369,4 @@
 - 尚未完成用户本机编译与 CAXA 实机验证；不能将本次静态修复称为已编译通过。
 - 用户下一步：GitHub Desktop 对 feature/crx-native-plugin 执行 Fetch origin → Pull origin；确认打开的解决方案是 E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln；选择 Release | x64，执行「生成 → 重新生成解决方案」。
 - 若重新生成成功，再加载 E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx，运行 CAENTITIES 验证。若失败，继续提供「输出 → 生成」中第一条 LNK/C 编译错误及上下文。
+- 复核输出标签后，避免将 1–255 的颜色索引直接断言为 ACI：由于当前导出接口无法区分索引色与 TrueColor，输出标签调整为“索引色(真彩色未区分)”。
