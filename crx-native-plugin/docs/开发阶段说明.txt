@@ -21,7 +21,8 @@ CAXA 助手开发阶段（按顺序实施）
 - 当前只扫描模型空间；不递归块定义内部实体，不扫描布局空间。
 - 读取对象统一使用 CRxDb::kForRead；不调用 set*/erase 方法，不修改图纸。
 - API 依据：ObjectCRX_Samples/Chapter02_BasicObjects/GetEntsOnLayer，以及 dbmain.h、dbsymtb.h、dbid.h、crxdb.h 中的实体、图层表、线型表和块表接口。
-- 下一步：用户 Fetch/Pull 后，在 Visual Studio 的 Release|x64 下重新生成；将新的 CAXAHelper.crx 加载到 CAXA 2024，在自制测试图中运行 CAENTITIES；核对实体总数、图层归属和实体属性。编译和实机结果尚未验证。
+- 编译状态（2026-11-30 用户本机验证）：用户在 Visual Studio 2022 的 Release|x64 下执行“重新生成解决方案”，输出为 1 个项目成功、0 失败、0 跳过；本次输出未出现此前来自 CAXA SDK `dbsymtb.h` 的 C4828 编码警告。混合编码设置修正已通过本机编译验证。
+- 实机状态：CAENTITIES 尚未在本轮新编译的插件上验证。下一步将 `crx-native-plugin/build/x64/Release/CAXAHelper.crx` 加载到 CAXA 2024，先运行 CAHELP 确认命令列表包含 CAENTITIES，再运行 CAENTITIES；用自制测试图核对实体总数、图层归属和实体属性。打开 CAXA 命令历史（F2）保留完整输出。
 
 阶段 3：选择集与块操作
 - 读取用户框选/选择的实体。
