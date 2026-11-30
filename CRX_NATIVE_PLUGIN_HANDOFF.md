@@ -715,3 +715,13 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 按本文件第 5 节一次性完成 Fetch/Pull、Release|x64 重新生成、重新加载 CRX、CAENTITIES/CASELECT 回归和 CASETBYLAYER 临时图测试。
 - 上述通过后，再把 Python Excel 映射的源颜色与目标图层参数接入 CRX；不重写 Python 界面，不让 AHK 负责核心实体修改。
 
+
+
+### 2026-11-30｜CRX 源码静态一致性检查
+
+- 重新从远程 feature/crx-native-plugin 读取 crx-native-plugin/src/CrxEntryPoint.cpp；当前文件 blob SHA：bccfc4e26eafe57faad64153748146ea85243433。
+- 源码结构检查全部通过：包含 crxedcds.h；图层/线型名称使用 crxdbOpenObject 按 ObjectId 打开记录；选择集读取和释放函数均存在；源颜色范围为 1-254；写入前按 colorIndex 精确匹配；修改前二次确认；存在原颜色索引回滚；CASELECT/CASETBYLAYER 均已注册；不再调用 iterator seek，也不调用未确认导出的 CRxDbEntity::color() 和 CRxCmColor::isNone()。
+- 对用户上传 SDK 静态核对的导入符号再次检查：CrxDb.lib 中本轮使用的对象打开、记录 getName、实体 setLayer/setLinetype/setColor/setColorIndex/setLineWeight、CRxCmColor::setColorMethod、图层表 has 均存在；CrxEdApi.lib 中选择集及用户输入函数均存在。
+- 上述检查只是源码结构和 SDK 导入符号检查，不等于 MSVC 编译或 CAXA 运行通过。
+- 本轮开始前开发分支 HEAD 为 fbfa4a52ca6f6d998c368c13c1175dfc0e36c6e5；本日志提交后 HEAD 再次更新。
+- 当前剩余关键风险：CRX 代码仍需用户本机 Release|x64 编译；CAENTITIES 的直接 ObjectId 读取、CASELECT 选择集和 CASETBYLAYER 写入/回滚均需 CAXA 2024 实机验证。首次写操作必须在自制临时图中进行。
