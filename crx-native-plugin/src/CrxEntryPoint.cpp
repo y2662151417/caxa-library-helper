@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "crxutcds.h"
 #include "crxedcds.h"
+#include "cdscodes.h"
 #include "crxdocman.h"
 #include "dbapserv.h"
 #include "dbmain.h"
