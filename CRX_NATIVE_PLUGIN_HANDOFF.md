@@ -175,3 +175,31 @@
 - 本轮仅在压缩包内检查目录和文件清单，未将 SDK 解压进仓库、未复制或上传 SDK 头文件/库/向导、未修改任何 C++ 源码，也未触碰用户 GitHub Desktop Changes。
 - 重要保护：该压缩包含 SDK 文档、头文件、静态库和可执行向导；不应提交到公开 GitHub 仓库或纳入插件源码发布包。开发时使用用户本机已安装的 SDK 路径即可。
 - 下一步：请用户重新压缩其实际 Visual Studio 插件工程目录（应能看到 `CAXAHelper.sln` 和对应 `.vcxproj`，以及根目录与 `crx-native-plugin/` 两套待核对源码，如确实同时存在）。可保留工程源码、项目配置和说明文档；排除整个 SDK 安装目录、`Inc/`、`Lib/`、官方 Samples、SDK 安装程序、构建产物、真实图纸和本机数据。收到正确工程包后再比较路径、内容哈希和项目引用。
+
+
+### 2026-11-30｜审查用户上传的 docs.zip（CAXA 助手工作区快照）
+
+- 使用 Python ZIP 工具检查用户上传的 `docs.zip`；压缩包完整性检查通过，共 180 个归档条目。它不是单独的 docs 文件夹，而是包含原 Python/AHK 助手、CRX 插件工程、运行时、测试和文档的工作区快照。
+- 压缩包中没有根目录 `CRX_NATIVE_PLUGIN_HANDOFF.md`；已从远程 `feature/crx-native-plugin` 分支重新读取本交接文件全文。远程文件仍是本开发线唯一交接入口。
+- 压缩包同时包含仓库根目录和 `crx-native-plugin/` 子目录两套 CRX 工程：
+  - 根目录与子目录的 `CAXAHelper.sln` 字节完全一致（各 922 bytes）。
+  - 根目录与子目录的 `CAXAHelper.vcxproj` 字节完全一致（各 6,091 bytes）。
+  - 两套 `CAXAHelper.cpp`、`StdAfx.cpp`、`StdAfx.h` 字节完全一致。
+  - 两套 `CrxEntryPoint.cpp` 经文本解码和换行规范化后内容一致；根目录版本为无 BOM/LF，子目录版本为 UTF-8 BOM/CRLF（因此原始字节数和哈希不同）。
+- 两份 `.vcxproj` 的配置一致：Debug|x64 使用 v143，Release|x64 使用 v142；均设置 `UseOfMfc=Dynamic`，CRX SDK 默认路径为 `E:\\caxacad\\2024\\CRX`，头文件/库目录分别指向该 SDK 的 `Inc` 与 `Lib`。本轮没有擅自更改工具集或 SDK 路径。
+- 压缩包仅在 `crx-native-plugin/build/` 下包含构建产物：`build/x64/Release/CAXAHelper.crx`、`.exp`、`.lib`、`.pdb`，以及 `vc142.pdb` 和编译日志；根目录没有对应的 `build/`。结合用户此前 Visual Studio/资源管理器截图所示的工程路径和输出路径，**当前实际使用的工程应为 `crx-native-plugin/CAXAHelper.sln`，其项目文件为 `crx-native-plugin/CAXAHelper.vcxproj`**。这是基于路径和构建产物的判断，不是对根目录副本的删除授权。
+- 根目录的 CRX 工程副本暂定为重复副本；在用户明确确认前，不删除、不移动、不覆盖根目录的 `src/`、`CAXAHelper.sln` 或 `CAXAHelper.vcxproj`。
+- 压缩包包含 `.vs/`、`build/`、`.vcxproj.user` 和 Python `__pycache__/` 等本机状态/构建产物。这些文件不应作为源码提交到公开仓库；`.vcxproj.user` 也不应提交。
+- 通过 GitHub 文件接口核验，远程 `feature/crx-native-plugin` 分支当前仍不存在根目录或 `crx-native-plugin/` 下的 `CAXAHelper.sln`、`.vcxproj` 和 CRX 源文件（读取返回 404）。因此用户工作区中的 CRX 工程文件尚未进入远程分支；本轮没有代替用户提交这些本地文件，也没有提交任何构建产物。
+- 当前能力状态继续按证据区分：
+  - 阶段 0：Hello1 示例在 CAXA 中加载并输出 Hello World，用户此前已报告完成。
+  - 阶段 1：正式 CAXAHelper CRX 工程源码已建立，用户此前截图显示 Release|x64 构建成功并生成 `CAXAHelper.crx`；但尚无本轮可见证据证明该正式插件已在 CAXA 中加载并成功执行 CAHELP、CAINFO、CALAYERS。
+  - 阶段 2 及之后：实体/图层查询、预览、批量修改、选择集、块操作和属性处理均未实现或未完成实机验证。
+- 本轮仅检查归档和远程交接文件，没有修改 C++ 源码，没有执行 Windows 编译或 CAXA 实机测试，没有删除/移动任何工程文件，也没有提交用户本地工程文件。
+
+#### 下一步
+
+1. 将 `crx-native-plugin/` 作为当前实际开发工程；根目录副本先保留。
+2. 先把该工程的源码、`.sln`、`.vcxproj` 和开发说明以经过筛选的源码文件形式纳入远程 `feature/crx-native-plugin`，排除 `.vs/`、`build/`、`.user`、日志及缓存。由于这些文件目前只存在于用户本地工作区/上传归档，执行远程新增前应先明确告知提交范围；不得误称它们已经在 GitHub。
+3. 同步后，用户在 CAXA 2024 模块管理器中加载 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`，依次实测 `CAHELP`、`CAINFO`、`CALAYERS`，使用自制虚构测试图。将正式插件加载结果与 Hello1 示例结果分开记录。
+4. 正式插件只读命令通过实机验证后，进入阶段 2：先实现图层/实体属性读取、统计和预览，再评估写操作；写操作必须有明确作用范围、预览/确认、撤销与失败处理，并先在图纸副本测试。
