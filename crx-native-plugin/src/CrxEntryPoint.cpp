@@ -772,6 +772,7 @@ static void CmdCASetByLayer()
            "颜色、线型、线宽将设为随层（ByLayer）。\n\n"
            "只修改匹配源颜色的已选实体，不修改块内嵌套子实体。\n"
            "线型比例保持原值；图纸不会自动保存。\n"
+           "注意：逐实体处理，不是整批原子事务；后续对象失败不会自动撤销先前成功修改。\n"
            "确认继续？"),
         selectedCount, sourceColorIndex, matchingCount,
         preflightUnreadableCount, targetLayerName);
@@ -911,7 +912,7 @@ static void CmdCASetByLayer()
     resultText.Format(
         _T("执行完成。\n选择对象：%ld\n源颜色索引：%d\n匹配对象：%d"
            "\n预检无法读取：%d\n成功修改：%d"
-           "\n未匹配/跳过：%d\n失败/已回滚：%d\n回滚不完整：%d"
+           "\n未匹配/跳过：%d\n失败（未修改/已尝试恢复）：%d\n恢复不完整：%d"
            "\n\n修改内容：目标图层 + 颜色/线型/线宽随层。"
            "\n线型比例保持原值；图纸未自动保存。"),
         selectedCount, sourceColorIndex, matchingCount,
