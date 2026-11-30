@@ -219,21 +219,24 @@ static CString CAAsciiClassNameToCString(const char* pName)
     return result;
 }
 
-// Resolve a symbol-table record name by object ID. The SDK base iterator
-// supports seek(CRxDbObjectId), so this serves both layer and linetype tables.
-static CString CAReadSymbolNameById(
-    CRxDbSymbolTable* pTable,
-    const CRxDbObjectId& objectId,
+// Resolve a layer name by comparing symbol-table record IDs. Use the typed
+// layer iterator and typed record accessor; this avoids relying on the generic
+// base getRecord() path that returned no names in the user's CAXA 2024 test.
+static CString CAReadLayerNameById(
+    CRxDbLayerTable* pTable,
+    const CRxDbObjectId& targetId,
     LPCTSTR fallbackText)
 {
     CString result = fallbackText;
-    if (pTable == NULL)
+    if (pTable == NULL || targetId.isNull())
     {
+        CAEntitiesWriteLog("Layer lookup skipped: table or target ID is null");
         return result;
     }
 
-    CRxDbSymbolTableIterator* pIter = NULL;
+    CRxDbLayerTableIterator* pIter = NULL;
     CDraft::ErrorStatus status = pTable->newIterator(pIter, true, true);
+    CAEntitiesWriteStatus("layer newIterator status", static_cast<int>(status));
     if (status != CDraft::eOk || pIter == NULL)
     {
         if (pIter != NULL)
@@ -243,29 +246,125 @@ static CString CAReadSymbolNameById(
         return result;
     }
 
-    status = pIter->seek(objectId);
-    if (status == CDraft::eOk)
+    bool found = false;
+    while (!pIter->done())
     {
-        CRxDbSymbolTableRecord* pRecord = NULL;
-        status = pIter->getRecord(pRecord, CRxDb::kForRead);
-        if (status == CDraft::eOk && pRecord != NULL)
+        CRxDbObjectId currentId;
+        status = pIter->getRecordId(currentId);
+        if (status != CDraft::eOk)
         {
-            CxCHAR* pName = NULL;
-            status = pRecord->getName(pName);
-            if (status == CDraft::eOk && pName != NULL && pName[0] != 0)
-            {
-                result = pName;
-            }
-            if (pName != NULL)
-            {
-                free(pName);
-            }
-            pRecord->close();
+            CAEntitiesWriteStatus("layer getRecordId status", static_cast<int>(status));
         }
-        else if (pRecord != NULL)
+        else if (currentId == targetId)
         {
-            pRecord->close();
+            found = true;
+
+            CRxDbLayerTableRecord* pRecord = NULL;
+            status = pIter->getRecord(pRecord, CRxDb::kForRead);
+            CAEntitiesWriteStatus("layer getRecord status", static_cast<int>(status));
+            if (status == CDraft::eOk && pRecord != NULL)
+            {
+                CxCHAR* pName = NULL;
+                status = pRecord->getName(pName);
+                CAEntitiesWriteStatus("layer getName status", static_cast<int>(status));
+                if (status == CDraft::eOk && pName != NULL && pName[0] != 0)
+                {
+                    result = pName;
+                }
+                if (pName != NULL)
+                {
+                    free(pName);
+                }
+                pRecord->close();
+            }
+            else if (pRecord != NULL)
+            {
+                pRecord->close();
+            }
+            break;
         }
+
+        pIter->step();
+    }
+
+    if (!found)
+    {
+        CAEntitiesWriteLog("Layer table: entity layer ID did not match a table record");
+    }
+
+    delete pIter;
+    return result;
+}
+
+// Resolve a linetype name using its typed iterator and record accessor.
+static CString CAReadLinetypeNameById(
+    CRxDbLinetypeTable* pTable,
+    const CRxDbObjectId& targetId,
+    LPCTSTR fallbackText)
+{
+    CString result = fallbackText;
+    if (pTable == NULL || targetId.isNull())
+    {
+        CAEntitiesWriteLog("Linetype lookup skipped: table or target ID is null");
+        return result;
+    }
+
+    CRxDbLinetypeTableIterator* pIter = NULL;
+    CDraft::ErrorStatus status = pTable->newIterator(pIter, true, true);
+    CAEntitiesWriteStatus("linetype newIterator status", static_cast<int>(status));
+    if (status != CDraft::eOk || pIter == NULL)
+    {
+        if (pIter != NULL)
+        {
+            delete pIter;
+        }
+        return result;
+    }
+
+    bool found = false;
+    while (!pIter->done())
+    {
+        CRxDbObjectId currentId;
+        status = pIter->getRecordId(currentId);
+        if (status != CDraft::eOk)
+        {
+            CAEntitiesWriteStatus("linetype getRecordId status", static_cast<int>(status));
+        }
+        else if (currentId == targetId)
+        {
+            found = true;
+
+            CRxDbLinetypeTableRecord* pRecord = NULL;
+            status = pIter->getRecord(pRecord, CRxDb::kForRead);
+            CAEntitiesWriteStatus("linetype getRecord status", static_cast<int>(status));
+            if (status == CDraft::eOk && pRecord != NULL)
+            {
+                CxCHAR* pName = NULL;
+                status = pRecord->getName(pName);
+                CAEntitiesWriteStatus("linetype getName status", static_cast<int>(status));
+                if (status == CDraft::eOk && pName != NULL && pName[0] != 0)
+                {
+                    result = pName;
+                }
+                if (pName != NULL)
+                {
+                    free(pName);
+                }
+                pRecord->close();
+            }
+            else if (pRecord != NULL)
+            {
+                pRecord->close();
+            }
+            break;
+        }
+
+        pIter->step();
+    }
+
+    if (!found)
+    {
+        CAEntitiesWriteLog("Linetype table: entity linetype ID did not match a table record");
     }
 
     delete pIter;
@@ -371,30 +470,40 @@ static void CmdCAEntities()
 
     // Open both symbol tables once for read. If one cannot be opened, entity
     // counting continues and only that property is reported as unavailable.
-    CRxDbSymbolTable* pLayerTable = NULL;
+    CRxDbSymbolTable* pLayerSymbolTable = NULL;
     const CDraft::ErrorStatus layerTableStatus =
-        pDatabase->getLayerTable(pLayerTable, CRxDb::kForRead);
+        pDatabase->getLayerTable(pLayerSymbolTable, CRxDb::kForRead);
     CAEntitiesWriteStatus("getLayerTable status", static_cast<int>(layerTableStatus));
-    if (layerTableStatus != CDraft::eOk)
+    CRxDbLayerTable* pLayerTable =
+        (layerTableStatus == CDraft::eOk && pLayerSymbolTable != NULL)
+        ? CRxDbLayerTable::cast(pLayerSymbolTable)
+        : NULL;
+    if (pLayerTable == NULL)
     {
-        if (pLayerTable != NULL)
+        CAEntitiesWriteLog("Layer table cast/open failed");
+        if (pLayerSymbolTable != NULL)
         {
-            pLayerTable->close();
+            pLayerSymbolTable->close();
         }
-        pLayerTable = NULL;
+        pLayerSymbolTable = NULL;
     }
 
-    CRxDbSymbolTable* pLinetypeTable = NULL;
+    CRxDbSymbolTable* pLinetypeSymbolTable = NULL;
     const CDraft::ErrorStatus linetypeTableStatus =
-        pDatabase->getLinetypeTable(pLinetypeTable, CRxDb::kForRead);
+        pDatabase->getLinetypeTable(pLinetypeSymbolTable, CRxDb::kForRead);
     CAEntitiesWriteStatus("getLinetypeTable status", static_cast<int>(linetypeTableStatus));
-    if (linetypeTableStatus != CDraft::eOk)
+    CRxDbLinetypeTable* pLinetypeTable =
+        (linetypeTableStatus == CDraft::eOk && pLinetypeSymbolTable != NULL)
+        ? CRxDbLinetypeTable::cast(pLinetypeSymbolTable)
+        : NULL;
+    if (pLinetypeTable == NULL)
     {
-        if (pLinetypeTable != NULL)
+        CAEntitiesWriteLog("Linetype table cast/open failed");
+        if (pLinetypeSymbolTable != NULL)
         {
-            pLinetypeTable->close();
+            pLinetypeSymbolTable->close();
         }
-        pLinetypeTable = NULL;
+        pLinetypeSymbolTable = NULL;
     }
 
     int entityCount = 0;
@@ -439,14 +548,14 @@ static void CmdCAEntities()
                     className = _T("(无法识别)");
                 }
 
-                CString layerName = CAReadSymbolNameById(
+                CString layerName = CAReadLayerNameById(
                     pLayerTable, pEntity->layerId(), _T("(无法读取图层)"));
                 if (layerName != _T("(无法读取图层)"))
                 {
                     ++layerNameReadCount;
                 }
 
-                CString linetypeName = CAReadSymbolNameById(
+                CString linetypeName = CAReadLinetypeNameById(
                     pLinetypeTable, pEntity->linetypeId(), _T("(无法读取线型)"));
                 if (linetypeName != _T("(无法读取线型)"))
                 {
@@ -494,13 +603,13 @@ static void CmdCAEntities()
     delete pEntityIter;
     pModelSpace->close();
 
-    if (pLayerTable != NULL)
+    if (pLayerSymbolTable != NULL)
     {
-        pLayerTable->close();
+        pLayerSymbolTable->close();
     }
-    if (pLinetypeTable != NULL)
+    if (pLinetypeSymbolTable != NULL)
     {
-        pLinetypeTable->close();
+        pLinetypeSymbolTable->close();
     }
 
     CAEntitiesWriteLog("Stage 5: entity loop completed");
