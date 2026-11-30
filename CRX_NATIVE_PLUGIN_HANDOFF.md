@@ -101,6 +101,8 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 267552159b9492f4cabbc50dc03bf9e6698a00f8：显式包含 dbmain.h。
 - f1d10e082aa1ad1b99d22c13c148e64cb179bc74：同步 README 的 v143 编译要求和写操作安全边界。
 - 473221c7c0149f6a1dd0f7642d2023a75c42655e：记录本轮 SDK 头文件审查和工程配置修正。
+- f21198b3fd68a270c9e2d20fbc0fd7f30eb55b01：修正 CASETBYLAYER 无匹配分支，区分预检不可读对象与可读但颜色不匹配对象。
+- eebb5dc6178a3048aea262fef3b56910986117b2：同步开发阶段说明中的诊断修正记录。
 
 ### 3.3 工程目录与本地工作区
 
@@ -761,4 +763,13 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - SDK 头文件签名和官方示例调用方式已静态核对；项目 XML 已更新。
 - 仍未执行用户本机 MSVC Release|x64 编译，未加载 CAXA 2024 实测。下一步先同步远程分支，再集中编译；编译通过后先测 CAENTITIES 和 CASELECT，最后仅在自制临时图测试 CASETBYLAYER。
 - 当前远程提交不等于用户本地已同步；用户需在 GitHub Desktop 对 feature/crx-native-plugin 执行 Fetch origin → Pull origin。
+
+
+
+### 2026-11-30｜选择集无匹配结果提示补充
+
+- CASETBYLAYER 在预检阶段没有匹配对象时，原提示只说“没有颜色索引为 X 的实体”，没有区分读取失败的对象。
+- 现改为同时显示选择集总数、预检无法读取数，以及其余可读取对象中没有指定颜色索引的结果；不执行任何写操作。
+- 提交：f21198b3fd68a270c9e2d20fbc0fd7f30eb55b01。
+- 开发阶段说明同步提交：eebb5dc6178a3048aea262fef3b56910986117b2。
 
