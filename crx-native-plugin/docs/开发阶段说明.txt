@@ -377,3 +377,27 @@ CAXA 助手开发阶段（按顺序实施）
 - 工程配置修正提交：`685130f0db5f66798a566c8e7cefa743d2a2ecf9`。
 - 下一步：用户同步 `feature/crx-native-plugin` 后，确认项目属性中平台工具集显示 VS2019 (v142)，再执行 Release|x64 重新生成。
 - 若仍报 MSB8041，则需在 Visual Studio Installer 的“单个组件”中核实是否安装了 **v142 对应的 MFC（x86/x64）组件**；v142 编译工具集与 v142 MFC 库是两个独立组件。此时不要切回 v143，也不要修改源代码。
+
+
+### 2026-11-30｜CALAYERS 堆损坏定位：一次性绕过名称缓冲区释放
+
+#### 用户实测日志
+- 用户提供的 `%TEMP%\\CAXAHelper_CALAYERS.log` 最后记录为：`layer record getName status: 0`、`Layer name copied to CString`。
+- 尚未出现 `Layer name buffer released`，因此异常发生在名称复制完成之后、下一条日志写入之前；当前代码中的下一项操作是 `free(pLayerName)`。
+- 但不能据此认定 `free()` 用法错误：此前已核对用户上传的 ObjectCRX SDK 官方样例 `ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp`，其同样将 `getName(CxCHAR*&)` 返回值复制后使用 `free()` 释放。SDK 头文件为 `dbsymtb.h`，不是 `crxdbsymtb.h`。
+
+#### 本轮诊断调整
+- 为区分“释放动作触发/暴露堆损坏”与后续颜色读取/记录关闭等阶段，CALAYERS 暂时跳过 `free(pLayerName)`，并写入明确日志标记。
+- 这是一次性诊断版本，会暂时保留每条图层名称缓冲区；仅允许在空白/自制测试图中运行一次，测试后必须恢复正确的释放逻辑。该改动不是最终内存管理方案。
+- 不改变 CAHELP、CAINFO、CAENTITIES、CASELECT、CASETBYLAYER 或工程工具集配置。
+
+#### 用户下一步
+1. 同步 `feature/crx-native-plugin` 最新提交。
+2. 使用现有 VS2022 + v142 + Release|x64 配置重新生成。
+3. 重新加载新 CRX，在空白/自制测试图中只运行一次 CALAYERS。
+4. 若仍闪退，不要重试；读取日志最后 20 行。若不闪退，发送结果窗口和日志，以确认是否越过颜色读取、记录关闭、迭代器删除及图层表关闭。
+5. 根据结果决定下一处单变量诊断；确认后恢复释放逻辑，不把临时内存泄漏保留在正式版本。
+
+#### 当前判断边界
+- `0xc0000374` 表示堆损坏；最后日志将排查范围缩小到名称复制后的释放边界，但 Windows 可能在释放时才检测到更早发生的堆破坏。
+- 官方样例支持 `free()` 的使用，因此本轮绕过仅用于隔离故障，不代表已证明释放函数不匹配。
