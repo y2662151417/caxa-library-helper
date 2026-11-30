@@ -508,3 +508,17 @@
 - 提交后重新读取远程 `CrxEntryPoint.cpp`，发现诊断输出字符串的换行转义多写了一层反斜杠，且 CAHELP 中的命令说明未同步替换。
 - 已立即修正为 C++ 标准的 `\\n` 转义，并将帮助说明更新为诊断版描述；同时移除诊断版本不再需要的 `dbcolor.h`、`rxclass.h` include。
 - 该修正已另行提交；仍未进行 Windows/MSVC 编译或 CAXA 实机验证。
+
+
+### 2026-11-30｜针对命令输出闪现增加 CAENTITIES 持久日志与结果对话框
+
+- 用户确认最小诊断版命令均有触发响应，但命令区域文字闪现过快，F2 无法调出历史，未能看清任何阶段结果。此反馈不能证明阶段 5 已执行，也不能确认实体计数。
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - 新增临时目录日志路径 `%TEMP%\\CAXAHelper_CAENTITIES.log`。
+  - 每个诊断阶段通过 Win32 文件 API 追加日志，并在每条记录后执行 `FlushFileBuffers`。
+  - 记录关键 API 调用前后阶段及状态码，便于 CAXA 异常退出后定位最后完成位置。
+  - 正常完成或遇到可检测的 API 失败时，通过 Windows 消息框展示结果和日志路径。
+  - 仅改变诊断信息的持久化/显示方式，不改变只读扫描范围，不加入图层或实体属性读取，不修改图纸。
+- 同步更新 `crx-native-plugin/docs/开发阶段说明.txt`。
+- 当前仍为待验证源码：未执行用户本机 MSVC 编译，未在 CAXA 2024 实机验证；不能声称消息框或日志已经成功运行。
+- 用户下一步：Fetch/Pull `feature/crx-native-plugin`，Release|x64 重新生成；成功后在空白图纸运行一次 CAENTITIES。若正常，截图发送结果消息框；若闪退，打开资源管理器地址栏输入 `%TEMP%\\`，读取 `CAXAHelper_CAENTITIES.log` 最后几行。

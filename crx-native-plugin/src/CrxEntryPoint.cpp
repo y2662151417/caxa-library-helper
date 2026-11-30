@@ -121,6 +121,79 @@ static void CmdCALayers()
     crxutPrintf(_T("\n=================================="));
 }
 
+
+// -----------------------------------------------------------------------------
+// CAENTITIES diagnostic output helpers.
+// Keep a flushed log in the user's temporary directory because the CAXA command
+// line may clear or hide crxutPrintf output immediately after command execution.
+// -----------------------------------------------------------------------------
+static CString CAEntitiesLogPath()
+{
+    TCHAR tempPath[MAX_PATH] = { 0 };
+    const DWORD pathLength = GetTempPath(MAX_PATH, tempPath);
+    if (pathLength == 0 || pathLength >= MAX_PATH)
+    {
+        return CString(_T("C:\\CAXAHelper_CAENTITIES.log"));
+    }
+
+    CString path(tempPath);
+    path += _T("CAXAHelper_CAENTITIES.log");
+    return path;
+}
+
+static void CAEntitiesWriteLog(const char* message)
+{
+    const CString path = CAEntitiesLogPath();
+    HANDLE hFile = CreateFile(
+        path,
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        NULL);
+
+    if (hFile == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+
+    DWORD bytesWritten = 0;
+    WriteFile(
+        hFile,
+        message,
+        static_cast<DWORD>(lstrlenA(message)),
+        &bytesWritten,
+        NULL);
+
+    const char newline[] = "\\r\\n";
+    WriteFile(hFile, newline, 2, &bytesWritten, NULL);
+    FlushFileBuffers(hFile);
+    CloseHandle(hFile);
+}
+
+static void CAEntitiesWriteStatus(const char* stage, int status)
+{
+    char line[160] = { 0 };
+    sprintf_s(line, sizeof(line), "%s: %d", stage, status);
+    CAEntitiesWriteLog(line);
+}
+
+static void CAEntitiesShowMessage(const CxCHAR* resultText)
+{
+    CString message;
+    message.Format(
+        _T("%s\\n\\n诊断日志位置：\\n%s"),
+        resultText,
+        (LPCTSTR)CAEntitiesLogPath());
+
+    ::MessageBox(
+        NULL,
+        (LPCTSTR)message,
+        _T("CAXA 助手 - CAENTITIES 诊断"),
+        MB_OK | MB_ICONINFORMATION);
+}
+
 // -----------------------------------------------------------------------------
 // CAENTITIES: minimal read-only diagnostic version.
 // It intentionally follows the official GetEntsOnLayer sample's database,
@@ -129,27 +202,34 @@ static void CmdCALayers()
 // -----------------------------------------------------------------------------
 static void CmdCAEntities()
 {
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
+    CAEntitiesWriteLog("----- CAENTITIES diagnostic run -----");
+    CAEntitiesWriteLog("Stage 0: command entered");
+    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
 
     CRxDbHostApplicationServices* pServices = crxdbHostApplicationServices();
     if (pServices == NULL)
     {
-        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法取得数据库服务。"));
+        CAEntitiesWriteLog("Failure: host application services is NULL");
+        CAEntitiesShowMessage(_T("失败：无法取得数据库服务。"));
         return;
     }
 
     CRxDbDatabase* pDatabase = pServices->workingDatabase();
     if (pDatabase == NULL)
     {
-        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：当前没有可用数据库。"));
+        CAEntitiesWriteLog("Failure: working database is NULL");
+        CAEntitiesShowMessage(_T("失败：当前没有可用数据库。"));
         return;
     }
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
+    CAEntitiesWriteLog("Stage 1: working database acquired");
+    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
 
     CRxDbBlockTable* pBlockTable = NULL;
+    CAEntitiesWriteLog("Stage 2: before getBlockTable");
     CDraft::ErrorStatus status =
         pDatabase->getBlockTable(pBlockTable, CRxDb::kForRead);
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
+    CAEntitiesWriteStatus("Stage 2: getBlockTable status", static_cast<int>(status));
+    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pBlockTable == NULL)
@@ -158,16 +238,18 @@ static void CmdCAEntities()
         {
             pBlockTable->close();
         }
-        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法读取块表。"));
+        CAEntitiesShowMessage(_T("失败：无法读取块表。请查看诊断日志中的最后阶段。"));
         return;
     }
 
     CRxDbBlockTableRecord* pModelSpace = NULL;
+    CAEntitiesWriteLog("Stage 3: before opening model space");
     status = pBlockTable->getAt(
         CRXDB_MODEL_SPACE, pModelSpace, CRxDb::kForRead);
     pBlockTable->close();
+    CAEntitiesWriteStatus("Stage 3: model space getAt status", static_cast<int>(status));
 
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
+    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pModelSpace == NULL)
@@ -176,13 +258,15 @@ static void CmdCAEntities()
         {
             pModelSpace->close();
         }
-        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法打开模型空间。"));
+        CAEntitiesShowMessage(_T("失败：无法打开模型空间。请查看诊断日志中的最后阶段。"));
         return;
     }
 
     CRxDbBlockTableRecordIterator* pEntityIter = NULL;
+    CAEntitiesWriteLog("Stage 4: before creating model space iterator");
     status = pModelSpace->newIterator(pEntityIter, true, true);
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
+    CAEntitiesWriteStatus("Stage 4: newIterator status", static_cast<int>(status));
+    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pEntityIter == NULL)
@@ -192,12 +276,13 @@ static void CmdCAEntities()
             delete pEntityIter;
         }
         pModelSpace->close();
-        crxutPrintf(_T("\n[CAENTITIES诊断] 失败：无法创建实体遍历器。"));
+        CAEntitiesShowMessage(_T("失败：无法创建实体遍历器。请查看诊断日志中的最后阶段。"));
         return;
     }
 
     int entityCount = 0;
     int unreadableCount = 0;
+    CAEntitiesWriteLog("Stage 4 complete: iterator created; entering entity loop");
 
     while (!pEntityIter->done())
     {
@@ -224,10 +309,20 @@ static void CmdCAEntities()
     delete pEntityIter;
     pModelSpace->close();
 
-    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
-    crxutPrintf(_T("\n模型空间实体总数：%d"), entityCount);
-    crxutPrintf(_T("\n读取失败数量：%d"), unreadableCount);
-    crxutPrintf(_T("\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
+    CAEntitiesWriteLog("Stage 5: entity loop completed");
+    CAEntitiesWriteStatus("Final entity count", entityCount);
+    CAEntitiesWriteStatus("Final unreadable count", unreadableCount);
+    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
+    crxutPrintf(_T("\\n模型空间实体总数：%d"), entityCount);
+    crxutPrintf(_T("\\n读取失败数量：%d"), unreadableCount);
+    crxutPrintf(_T("\\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
+
+    CString resultText;
+    resultText.Format(
+        _T("执行完成。\\n模型空间实体总数：%d\\n读取失败数量：%d\\n\\n本命令仅统计实体数量，没有修改图纸。"),
+        entityCount,
+        unreadableCount);
+    CAEntitiesShowMessage(resultText);
 }
 // -----------------------------------------------------------------------------
 // CRX application entry point and command registration.
