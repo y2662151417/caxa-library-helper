@@ -18,7 +18,7 @@ static void CmdCAHelp()
     crxutPrintf(_T("\nCALAYERS    - 读取当前图纸的图层名称和颜色索引"));
     crxutPrintf(_T("\nCAENTITIES  - 只读统计模型空间实体属性"));
     crxutPrintf(_T("\nCASELECT    - 只读检查人工选中的实体属性"));
-    crxutPrintf(_T("\nCASETBYLAYER- 将选中对象移至指定层，并将颜色/线型/线宽设为随层"));
+    crxutPrintf(_T("\nCASETBYLAYER- 按源颜色索引筛选选中对象并设置随层属性"));
     crxutPrintf(_T("\n注意：CASETBYLAYER 会修改当前图纸内存数据，需二次确认，不自动保存。"));
     crxutPrintf(_T("\n=============================="));
 }
@@ -181,7 +181,7 @@ static void CAEntitiesWriteStatus(const char* stage, int status)
 static void CAEntitiesShowMessage(const CxCHAR* resultText, LPCTSTR title)
 {
     CString message;
-    message.Format(_T("%s\n\n诊断日志位置：\n%s"),
+    message.Format(_T("%s\n\n运行日志位置：\n%s"),
         resultText, (LPCTSTR)CAEntitiesLogPath());
     ::MessageBox(NULL, (LPCTSTR)message, title, MB_OK | MB_ICONINFORMATION);
 }
