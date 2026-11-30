@@ -225,3 +225,23 @@
 1. 先在 CAXA 2024 中加载正式插件 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`，而不是此前已验证的 `Hello1.crx`；测试 `CAHELP`、`CAINFO`、`CALAYERS`。
 2. 正式插件命令通过后，再新增独立只读命令进行模型空间实体属性扫描与汇总预览。
 3. 用自制测试图核对实体数量、图层、颜色、线型和线宽；测试结果正确后，才进入选择集与写操作设计。
+
+
+### 2026-11-30｜复核 GitHub 分支与本地 17 项变更
+
+- 重新读取远程分支引用：feature/crx-native-plugin 当前 HEAD 为 0897e3efe5260ca99dece26d1b93755ba454ad88；相对 main 超前 6 个提交、落后 0 个提交。main 未被修改。
+- 远程最新提交链中，最近几笔是 CRX SDK/工程检查记录和 ObjectCRX API 调研记录。当前远程仍没有正式插件工程源码文件；之前检查的 .sln、.vcxproj 和 crx-native-plugin/src/*.cpp 路径均不在远程树中。
+- 用户最新 GitHub Desktop 截图显示当前分支仍为 feature/crx-native-plugin，Changes 显示 17 项，顶部显示有远程提交待拉取。截图时间与本次远程查询并非同一时刻，因此本机落后提交数应以用户点击 Fetch origin 后的界面为准，不在此推断。
+- 对用户上传的 docs.zip 重新核对：正式工程位于 crx-native-plugin/ 子目录。根目录和子目录中的 .sln、.vcxproj、CAXAHelper.cpp、StdAfx.cpp、StdAfx.h 内容相同；两份 CrxEntryPoint.cpp 在去除 BOM、统一换行后内容相同。此前判断子目录是当前实际构建目录，仍以子目录为唯一拟纳入版本。
+- 初次纳入远程分支时，仅保留以下 8 个正式工程文件：
+  1. crx-native-plugin/CAXAHelper.sln
+  2. crx-native-plugin/CAXAHelper.vcxproj
+  3. crx-native-plugin/README_先看我.txt
+  4. crx-native-plugin/docs/开发阶段说明.txt
+  5. crx-native-plugin/src/CAXAHelper.cpp
+  6. crx-native-plugin/src/CrxEntryPoint.cpp
+  7. crx-native-plugin/src/StdAfx.cpp
+  8. crx-native-plugin/src/StdAfx.h
+- 不纳入 docs.zip、根目录重复的 .sln/.vcxproj/src、根目录原助手的说明文件、.vs/、build/、.vcxproj.user、编译产物、日志、缓存和 SDK 文件。没有删除或覆盖本地任何文件。
+- 为避免远程新增文件与用户本地尚未提交的同路径文件产生 Git 冲突，本轮不通过 GitHub API 直接创建这 8 个文件。安全同步顺序为：用户先 Fetch/Pull 远程文档提交；随后在 GitHub Desktop 中只勾选上述 8 个子目录文件，提交并 Push；根目录重复副本和 docs.zip 保持未勾选。初始源码提交完成后，后续已跟踪文件可由助手直接在该分支修改，再由用户 Fetch/Pull 同步，无需反复下载完整工程。
+- 当前没有修改 C++ 源码，没有创建插件源文件的远程提交，没有编译或 CAXA 实机测试。当前唯一待办是完成上述 8 个文件的初始纳入和远程同步。
