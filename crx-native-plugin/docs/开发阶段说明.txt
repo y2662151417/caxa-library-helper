@@ -12,18 +12,19 @@ CAXA 助手开发阶段（按顺序实施）
 - 只读读取当前图纸和图层信息。
 - 用户反馈三个命令均有响应；完整命令历史和输出尚未留存，因此本阶段输出准确性仍待复核。
 
-阶段 2：图层与实体特性（类型、颜色索引、线宽已实测；图层/线型名称修复待验证）
+阶段 2：图层与实体特性（类型、颜色索引、线宽已实测；图层/线型名称仍待修复验证）
 - CAENTITIES 只扫描当前图纸模型空间；实体均以 CRxDb::kForRead 打开，读取后 close()，不修改图纸。
 - 类型标识：CRxObject::isA() → CRxClass::m_lpszClassName。用户实测单直线显示 CRxDbLine，读取成功 1。
 - 颜色索引：CRxDbEntity::colorIndex()。用户实测单直线返回 255；当前只显示原始索引，不推断 TrueColor 或 ByLayer/ByBlock。
 - 线宽：CRxDbEntity::lineWeight()。用户实测单直线显示“随层（ByLayer）”。
-- 图层名称和线型名称：上一版使用通用 CRxDbSymbolTableIterator / CRxDbSymbolTableRecord 查找，用户实测两项读取成功数均为 0，已确认失败，不能标记完成。
-- 最新修复改用 CRxDbLayerTable / CRxDbLinetypeTable 专用强类型迭代器；使用 getRecordId() 比较实体 layerId()/linetypeId()，再调用对应强类型 getRecord(kForRead) 和 getName()。
-- SDK 静态依据：用户上传 CRX(1).zip 的 dbsymtb.h 声明两类专用表迭代器、强类型 getRecord、基类 getRecordId；CrxDb.lib 中存在对应导入符号；dbid.h 声明 CRxDbObjectId 比较运算符，CrxDb.lib 中存在导入符号。
-- 最新修复提交：5e0eadfa7bd16356661d55b8b86f80c00dde513d；仅完成远程源码提交和 SDK 静态核对，尚未由用户本机 Release|x64 编译，尚未 CAXA 2024 实测。
+- 图层名称和线型名称：此前两版通用表指针/cast、强类型迭代器遍历实现均未通过用户实测，读取成功数仍为 0。
+- 最新修复改为数据库强类型表打开重载：getLayerTable(CRxDbLayerTable*&) 和 getLinetypeTable(CRxDbLinetypeTable*&)；再通过 CRxDbSymbolTableIterator 基类的 seek(ObjectId) 精确定位记录，使用强类型 getRecord(kForRead) 和 getName() 读取名称。
+- 注意：CRxDbLayerTableIterator / CRxDbLinetypeTableIterator 声明了同名 seek(record*)，会隐藏基类 seek(ObjectId)；源码通过 static_cast<CRxDbSymbolTableIterator*>(pIter) 显式调用基类版本。
+- SDK 静态依据：CRX/Inc/dbmain.h、dbsymtb.h 声明上述强类型表打开重载、迭代器及记录接口；CrxDb.lib 中确认对应 getLayerTable/getLinetypeTable、seek(ObjectId)、强类型 getRecord 和 getName 导入符号。
+- 最新源码提交：cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97；仅完成源码提交和 SDK 静态核对，尚未用户本机 Release|x64 编译或 CAXA 2024 实测。
 - 仍只对前 30 个成功读取的实体展开属性，其余实体只计数；当前不扫描块定义内部实体或布局空间。
-- 当前未读取真彩色 RGB 和线型比例；未加入未找到导入符号的 linetypeScale()。
-- 下一步：Fetch/Pull feature/crx-native-plugin → Release|x64 重新生成 → 加载新 CRX → 在原单直线图纸运行一次 CAENTITIES。重点确认图层/线型名称不再显示“无法读取”，并回归检查类型 CRxDbLine、颜色索引和线宽。若仍失败，提供 %TEMP%\\CAXAHelper_CAENTITIES.log 最后内容。
+- 当前未读取真彩色 RGB 和线型比例；不使用未确认导出符号的接口。
+- 按用户要求，后续先集中完成当前批次开发，再统一编译验证，不为每个小改动要求用户反复编译。
 
 阶段 3：选择集与块操作
 - 读取用户框选/选择的实体。
@@ -209,3 +210,12 @@ CAXA 助手开发阶段（按顺序实施）
 - CrxDb.lib 已核对对应 newIterator、getRecord、getRecordId、ObjectId 比较及数据库打开表的导入符号；仍保持只读，不修改图纸。
 - 代码已提交 feature/crx-native-plugin，提交 SHA：5e0eadfa7bd16356661d55b8b86f80c00dde513d。
 - 当前仅完成源码和 SDK 静态核对；未在用户本机编译或 CAXA 2024 实测。下一步同步、Release|x64 重新生成，并在原单直线图纸运行 CAENTITIES 一次。若仍失败，提供 %TEMP%\\CAXAHelper_CAENTITIES.log。
+
+
+### 2026-11-30｜图层/线型读取第二轮修复（待集中验证）
+
+- 用户实测上一轮强类型迭代器实现仍返回图层名称读取成功 0、线型名称读取成功 0。
+- SDK 复核确认数据库存在强类型 getLayerTable/getLinetypeTable 重载，CrxDb.lib 有导入符号；基类 seek(ObjectId) 也有导入符号。
+- 最新代码改为强类型表直接打开，并通过 CRxDbSymbolTableIterator 基类指针调用 seek(ObjectId)，再走强类型 getRecord/getName。派生类同名 seek(record*) 隐藏基类重载，已通过显式基类指针处理。
+- 提交 SHA：cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97。
+- 仅完成源码静态修改；尚未本机编译/实测。按用户要求，先集中开发，再安排统一验证。
