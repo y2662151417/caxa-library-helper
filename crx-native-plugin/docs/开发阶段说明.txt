@@ -41,3 +41,41 @@ CAXA 助手开发阶段（按顺序实施）
 - 每张图处理后保存日志；失败时停止该图，不继续盲目写入。
 
 重要：写入类功能必须先在图纸副本上验证，不能默认对客户标准图直接批量修改。
+
+
+### 2026-11-30｜根据空白图纸闪退反馈，将 CAENTITIES 缩减为最小诊断命令
+
+#### 新增实机信息
+
+- 用户确认：首次运行 CAENTITIES 时，当前图纸为**新建空白图纸**。
+- 因图纸为空，不能将闪退归因于实体数量过多、复杂块结构或特殊图元；但仍不能据此确定具体崩溃 API。当前优先排查数据库服务、块表/模型空间打开和实体迭代器创建过程。
+
+#### SDK 对照复核
+
+- 重新读取用户上传 CRX SDK 中：
+  - `ObjectCRX_Samples/Chapter02_BasicObjects/GetEntsOnLayer/CrxEntryPoint.cpp`
+  - `Inc/dbmain.h`
+  - `Inc/dbsymtb.h`
+  - `Inc/dbapserv.h`
+- 核实官方样例的数据库访问方式为 `crxdbHostApplicationServices()->workingDatabase()`，随后调用 `getBlockTable(...)`、块表 `getAt(CRXDB_MODEL_SPACE,...)`、模型空间 `newIterator(...)` 和迭代器 `getEntity(...)`。
+- 核实 SDK 头文件声明了对应的 `getBlockTable(CRxDbBlockTable*&,...)`、`newIterator` 和 `getEntity` 接口。
+- 原 CAENTITIES 在首次输出前额外扫描线型表、图层表并建立两套 `std::map` 属性映射；这些逻辑已从诊断版本移除，以缩小故障面。
+
+#### 本轮源码修改
+
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - CAENTITIES 改为最小只读诊断版本。
+  - 采用官方样例的 `workingDatabase → getBlockTable → getAt(ModelSpace) → newIterator → getEntity` 调用顺序。
+  - 仅统计模型空间实体数和读取失败数。
+  - 暂不访问图层表、线型表、颜色、线型、线宽、实体运行时类型或 ObjectId 映射。
+  - 在数据库服务、数据库、块表、模型空间、迭代器和遍历完成处输出阶段标记与 API 状态码，便于根据最后一条可见信息缩小崩溃位置。
+  - 仍只以 `CRxDb::kForRead` 打开对象，不调用任何修改接口。
+- CAHELP 中的 CAENTITIES 描述同步改为“诊断版：只读统计模型空间实体数量”。
+- 未修改项目配置、其他命令或主分支。
+
+#### 验证边界与下一步
+
+- 本轮为源码修改和 SDK 静态对照；当前执行环境不能运行用户 Windows + Visual Studio + CAXA 2024 编译链，**尚未编译，也尚未实机验证**。
+- 用户需先 Fetch/Pull 本分支，再在 Release|x64 下重新生成；成功后重新加载新生成的 CRX。
+- 只在新建空白图纸中运行 CAENTITIES 一次。无需按 F2；记录命令行最后显示的“阶段 0—5”标记，或直接拍摄 CAXA 底部命令区域。若再次闪退，不要重复运行，提供最后可见阶段。
+- 若诊断版通过，先确认空白图纸输出实体数为 0；再进入下一轮，每次只恢复一类属性读取并单独实机验证。不得直接恢复原先整套扫描逻辑。

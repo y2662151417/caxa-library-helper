@@ -459,3 +459,45 @@
 3. 在最小计数命令通过 CAXA 2024 实机验证后，再逐项加入属性读取，每次只增加一个 API 调用并在命令输出中标记阶段；任何一步闪退即停止并回退该步。
 4. 测试只使用新建的空白测试图或复制出来的虚构测试图；在 CAENTITIES 稳定前不进行任何写操作。
 5. 解决 F2 的命令历史显示问题，必要时使用 CAXA 的命令窗口/菜单入口；不把 F2 作为继续诊断的前置条件。
+
+### 2026-11-30｜用户确认空白图纸闪退；CAENTITIES 缩减为最小诊断版本
+
+#### 用户反馈与判断边界
+
+- 用户确认首次运行 CAENTITIES 时打开的是**新建空白图纸**。
+- 这排除了“实体数量过多、复杂块结构或特殊图元是此次闪退必要条件”的解释；不能据此确认根因，也不能排除数据库/迭代器调用自身的问题。
+- 原命令在输出第一条扫描信息前，先读取线型表和图层表并建立 ObjectId 映射；因此仅凭“空白图纸”仍无法确定具体崩溃位置。
+
+#### 官方 SDK 对照
+
+- 重新从上传的 CRX SDK 压缩包提取并阅读官方 `Chapter02_BasicObjects/GetEntsOnLayer/CrxEntryPoint.cpp`，并核对 `dbmain.h`、`dbsymtb.h`、`dbapserv.h`。
+- 官方样例使用 `crxdbHostApplicationServices()->workingDatabase()` 获取当前数据库，随后按块表、模型空间记录、记录迭代器、实体读取的顺序工作。
+- SDK 头文件确认 `getBlockTable(CRxDbBlockTable*&,...)`、模型空间 `getAt`、`newIterator` 和 `getEntity` 接口存在。
+- 当前诊断代码按该最小顺序实现；官方样例原代码使用写模式改色，本诊断代码全部采用 `CRxDb::kForRead`，不照搬写操作。
+
+#### 本轮代码改动
+
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - CAENTITIES 删除原线型表扫描、图层表扫描、两套 `std::map` 映射、颜色/线型/线宽/实体类型读取。
+  - 改为仅执行数据库服务 → 当前数据库 → 块表 → 模型空间 → 实体迭代器 → 实体读取。
+  - 输出阶段 0—5 诊断标记和关键 API 状态码；只统计实体总数与读取失败数量。
+  - 只读打开，不修改图纸。
+  - CAHELP 帮助项改为“诊断版：只读统计模型空间实体数量”。
+- 同步修改 `crx-native-plugin/docs/开发阶段说明.txt`，记录空白图纸实测信息、SDK 依据、当前诊断版范围和下一步验证要求。
+- 仅在 `feature/crx-native-plugin` 分支工作；未改 `main`、未改根目录重复工程、未改项目配置、未触碰用户图纸或本机安装。
+
+#### 验证状态
+
+- 源码修改已提交到远程分支；本环境没有 Windows/MSVC/CAXA 2024，**未执行本机编译，未进行新诊断版实机验证**。
+- 原完整版 CAENTITIES：实机失败，导致 CAXA 闪退，禁止继续使用。
+- 最小诊断版 CAENTITIES：源码已更新，等待用户 Fetch/Pull、Release|x64 重新生成及空白图纸单次测试。
+- F2 仍未解决；本次诊断不依赖 F2，用户只需观察底部命令区域最后可见的阶段标记。
+
+#### 用户下一步
+
+1. GitHub Desktop 切换至 `feature/crx-native-plugin`，执行 Fetch origin → Pull origin。
+2. 确认 Visual Studio 打开的是 `crx-native-plugin/CAXAHelper.sln`，配置 `Release | x64`，执行“重新生成解决方案”。
+3. 若编译成功，重新加载新生成的 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`（先卸载旧模块或重启 CAXA，避免旧 DLL/CRX 仍驻留）。
+4. 在新建空白图纸中只运行一次 `CAENTITIES`。记录最后显示的阶段标记；即使输出 0 个实体也是正常结果。若闪退，不要重试，提供最后可见阶段或命令区域截图。
+5. 只有最小诊断版通过后，才逐项恢复属性读取；每次只增加一组 API 并单独验证。
+
