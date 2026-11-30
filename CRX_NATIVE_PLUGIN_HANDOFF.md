@@ -38,10 +38,10 @@
 CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject::isA() -> CRxClass::m_lpszClassName`；图层/线型名称通过对象 ID 和只读符号表迭代器定位；颜色读取使用 `CRxDbEntity::colorIndex()`；线宽读取使用 `CRxDbEntity::lineWeight()`。每项展开属性最多前 30 个实体，其余只计数。
 
 **当前验证状态（截至 2026-11-30）：**
-- Release|x64：上一轮用户本机重新生成成功；最新本轮属性扩展源码尚未编译。
-- CAENTITIES 最小实体迭代：用户已在空白图纸实测 0 个实体、0 个读取失败；单直线图纸实测 1 个实体、0 个读取失败。
-- 首轮运行时类型调用：用户实测类型读取计数 1，但 `CRxClass::name()` 显示异常字符串；已改用 SDK 公开窄字符字段 `m_lpszClassName`，待再次实测。
-- 图层名称、颜色索引、线型名称、线宽：本轮已加入源码并完成头文件/导入库静态核对，尚未编译、尚未实机验证。
+- 用户本机已对上一版属性读取源码完成 Release|x64 编译，并在单直线测试图运行 CAENTITIES。
+- 用户截图实测：模型空间实体总数 1、读取失败 0；类型标识 `CRxDbLine`；颜色索引 255；线宽“随层（ByLayer）”；图层名称和线型名称读取成功数均为 0。实体迭代、类型标识、颜色索引和线宽已有实机证据；图层/线型名称查找失败。
+- 已定位旧实现使用通用 `CRxDbSymbolTableIterator::getRecord(CRxDbSymbolTableRecord*&)` 读取图层/线型记录。SDK 为图层表和线型表分别提供专用迭代器及专用 `getRecord` 重载。
+- 最新修复提交 `5e0eadfa7bd16356661d55b8b86f80c00dde513d`：改为将符号表转换为 `CRxDbLayerTable` / `CRxDbLinetypeTable`，使用对应的强类型迭代器，读取记录 ID 并与实体的 layerId/linetypeId 比较，再通过强类型 `getRecord` 和 `getName` 读取名称；增加逐阶段状态日志。该修复仅完成源码提交和 SDK 静态核对，**尚未由用户本机编译或实机验证**。
 - 当前仍只扫描模型空间；不递归块定义内部实体，不扫描布局空间；不读取真彩色 RGB 和线型比例。
 - 当前不具备颜色归层、实体修改、视图成块、属性写入和图库入库能力。
 
@@ -597,3 +597,46 @@ CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject
 - SDK 头文件及 CrxDb.lib 对应导入符号已核对；不使用未导出的实体 color()，不加入未找到导入符号的 linetypeScale()。
 - 最新源码尚未由用户本机编译，尚未在 CAXA 2024 实测。
 - 下一步：用户同步最新 `feature/crx-native-plugin`，以 Release|x64 重新生成，在现有单直线测试图运行 CAENTITIES。不要更换测试图或添加新图元。
+
+
+### 2026-11-30｜根据单直线实测修复图层/线型名称读取
+
+#### 用户实测结果
+
+- 用户在单直线测试图运行上一版 CAENTITIES，消息框显示：
+  - 模型空间实体总数：1；
+  - 读取失败数量：0；
+  - 类型标识读取成功：1，类型为 `CRxDbLine`；
+  - 颜色索引：255；
+  - 线宽：随层（ByLayer）；
+  - 图层名称读取成功：0；
+  - 线型名称读取成功：0。
+- 因此实体遍历、类型标识、颜色索引和线宽已取得实机证据；图层与线型名称查找尚未通过。不能把本轮属性读取整体标记为完成。
+
+#### SDK 复核与修复
+
+- 重新检查用户上传的 `CRX(1).zip`：
+  - `dbsymtb.h` 声明 `CRxDbLayerTable::newIterator(CRxDbLayerTableIterator*&)` 和 `CRxDbLayerTableIterator::getRecord(CRxDbLayerTableRecord*&,...)`。
+  - `dbsymtb.h` 声明 `CRxDbLinetypeTable::newIterator(CRxDbLinetypeTableIterator*&)` 和 `CRxDbLinetypeTableIterator::getRecord(CRxDbLinetypeTableRecord*&,...)`。
+  - `CRxDbSymbolTableIterator::getRecordId()` 可读取当前记录 ID；`CRxDbObjectId::operator==` 可比较实体属性 ID 与表记录 ID。
+  - `CrxDb.lib` 中存在上述强类型迭代器的 `newIterator/getRecord`、基类 `getRecordId`、ObjectId 比较运算符及数据库图层/线型表打开函数的导入符号。
+  - `CRxDbLayerTable::cast` / `CRxDbLinetypeTable::cast` 由 SDK 动态类型声明宏提供。
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - 移除旧的通用符号表名称查找辅助函数。
+  - 新增图层和线型专用读取函数，使用强类型迭代器遍历记录 ID，匹配实体的 `layerId()` / `linetypeId()`，再调用强类型 `getRecord(kForRead)` 和 `getName()`。
+  - 图层表和线型表仍只读打开；实体和表记录均只读打开并关闭；不调用任何图纸修改 API。
+  - 增加表类型转换、迭代器创建、记录 ID、记录打开和名称读取的状态日志。
+- 本次代码提交：`5e0eadfa7bd16356661d55b8b86f80c00dde513d`（父提交为 `e404c341c1ec64971c6d02ce4b4c72b0fb02e861`）。
+
+#### 验证边界与下一步
+
+- SDK 头文件和 `CrxDb.lib` 导入符号已静态核对；源码已提交远程开发分支。
+- 当前没有用户本机 MSVC/CAXA 环境，**该修复尚未编译，尚未在 CAXA 2024 实测**。
+- 用户下一步只需 Fetch/Pull `feature/crx-native-plugin`，以 `Release | x64` 重新生成，重新加载新 CRX，并在原单直线测试图运行一次 CAENTITIES。
+- 核对图层名称和线型名称是否不再显示“无法读取图层/无法读取线型”；类型、颜色索引和线宽作为回归项一并确认。若仍失败，提供 `%TEMP%\\CAXAHelper_CAENTITIES.log` 内容，以本轮新增状态码继续定位。
+- 不需要重画直线，不需要新增图元；本轮仍为只读诊断。
+
+#### 本轮操作范围
+
+- 只修改 `crx-native-plugin/src/CrxEntryPoint.cpp` 和本交接文档；开发阶段说明随后同步。
+- 只提交到 `feature/crx-native-plugin`；未修改 `main`，未修改项目配置，未删除或覆盖用户本地文件，未上传 SDK 或图纸。
