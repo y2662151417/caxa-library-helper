@@ -12,123 +12,119 @@
 
 ---
 
-## 1. 项目边界
+## 1. 项目边界与已确认架构
 
-当前工作是 **CAXA 电子图板 2024 的 C++ CRX 原生插件验证与开发**，不是原有 Python/Tk + SQLite + AutoHotkey v2 外部图库助手的普通迭代。
+当前项目目标是 **CAXA 电子图板 2024 的 Python/Tk + CRX 原生引擎协同助手**，不是让 CRX 全面替代原有 Python 助手。
 
-两条技术线必须区分：
+用户于 2026-11-30 已明确选择方案 B，职责固定如下：
 
-- 原外部助手：Python/Tk + SQLite/INI + AutoHotkey v2，已有独立代码和历史交接记录。
-- 当前 CRX 线：C++，使用 CAXA ObjectCRX/CRX API，在独立 Git 分支开发，目标是验证并利用 CAXA 原生接口完成外部模拟点击难以可靠完成的 CAD 操作。
-- **尚未确认 CRX 最终会整体替代外部助手，还是只承担其中一部分原生 CAD 操作。** 不要自行合并两套架构，也不要覆盖原外部助手。
+- **Python/Tk：** 助手悬浮窗、Excel 图号/正式块名映射、配置管理、操作流程、任务状态和结果展示。Excel 仍是图号与正式块名称映射的唯一数据来源。
+- **C++ CRX：** CAXA 进程内的原生 CAD 操作引擎，负责实体/图层/线型读取、选择集、图元属性修改，以及后续块和属性操作。
+- **AutoHotkey v2：** 只保留必要的窗口激活、命令触发和流程辅助；不再承担核心实体修改，也不维护第二份图号映射。
 
-本分支当前是独立试验线。不得擅自合并到 `main`、删除原 Python 助手，或改变已存在的更新机制。
+架构决策已经确认，但 Python → AHK → CRX 的正式通信接口尚未实现。本阶段先完成 CRX 原生读取、选择和修改接口，再接入 Python 界面。不得因此重写、删除或覆盖现有 Python 助手。
 
-## 2. 当前已知实现
+CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合并到 main，不得删除其他分支或用户本地文件。
 
-当前 C++ CRX 原型注册以下四条命令：
+## 2. 当前命令与实现状态
+
+当前 C++ CRX 原型注册以下六条命令：
 
 | 命令 | 当前功能 | 操作性质 |
 |---|---|---|
-| `CAHELP` | 输出插件命令说明，列出当前命令 | 只读 |
-| `CAINFO` | 读取当前活动图纸标题和完整路径 | 只读 |
-| `CALAYERS` | 遍历当前图纸图层表，输出图层名称和颜色索引 | 只读 |
-| `CAENTITIES` | 统计模型空间实体数量，并读取前 30 个实体的类型标识、图层名称、颜色索引、线型名称和线宽；写入阶段日志并弹出结果窗口 | 只读 |
+| CAHELP | 输出插件命令说明 | 只读 |
+| CAINFO | 读取当前活动图纸标题和完整路径 | 只读 |
+| CALAYERS | 遍历当前图纸图层表，输出图层名称和颜色索引 | 只读 |
+| CAENTITIES | 统计模型空间实体数量，读取前 30 个实体的类型、图层、颜色索引、线型和线宽 | 只读 |
+| CASELECT | 人工选择实体，读取选择集数量及前 30 个实体属性 | 只读 |
+| CASETBYLAYER | 按源颜色索引筛选已选实体，修改目标图层及颜色/线型/线宽随层 | **写操作，需二次确认** |
 
-CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject::isA() -> CRxClass::m_lpszClassName`；图层/线型名称通过对象 ID 和只读符号表迭代器定位；颜色读取使用 `CRxDbEntity::colorIndex()`；线宽读取使用 `CRxDbEntity::lineWeight()`。每项展开属性最多前 30 个实体，其余只计数。
+### 2.1 CAENTITIES
 
-**当前验证状态（截至 2026-11-30）：**
-- 用户本机已对上一版属性读取源码完成 Release|x64 编译，并在单直线测试图运行 CAENTITIES。
-- 最新实测截图：模型空间实体总数 1、读取失败 0；类型标识 `CRxDbLine`；颜色索引 255；线宽“随层（ByLayer）”；图层名称和线型名称读取成功数仍均为 0。实体迭代、类型标识、颜色索引和线宽已有实机证据；图层/线型名称尚未通过。
-- 上一轮修复使用通用 `getLayerTable(CRxDbSymbolTable*&)` / `getLinetypeTable(CRxDbSymbolTable*&)` 后再调用 `cast`。用户实测仍失败，因此不再沿用该路径。
-- SDK 静态核对发现 `CRxDbDatabase` 直接提供 `getLayerTable(CRxDbLayerTable*&)` 和 `getLinetypeTable(CRxDbLinetypeTable*&)` 两个强类型重载，`CrxDb.lib` 中均存在对应导入符号；符号表迭代器基类提供 `seek(CRxDbObjectId)`，也存在导入符号。
-- 最新源码提交 `cd93a2fc3ecfa0bea6b4b1a77a9031e725dfff97`：直接以强类型指针打开图层表/线型表，并通过基类指针调用继承的 `seek(ObjectId)`，再用强类型迭代器 `getRecord(kForRead)` 和记录 `getName()` 读取名称。通过基类指针调用是为避免 C++ 派生类同名 `seek(record*)` 隐藏基类 `seek(ObjectId)` 的名称查找问题。该版本仅完成源码修改与 SDK 静态核对，**尚未由用户本机编译或实机验证**。
-- 当前仍只扫描模型空间；不递归块定义内部实体，不扫描布局空间；不读取真彩色 RGB 和线型比例。
-- 当前不具备颜色归层、实体修改、视图成块、属性写入和图库入库能力。
+- 只扫描模型空间，不递归块定义内部实体，不扫描布局空间。
+- 实体以 CRxDb::kForRead 打开，读取后关闭。
+- 类型标识使用 CRxObject::isA() → CRxClass::m_lpszClassName。
+- 图层名称通过 layerId() 得到 ObjectId，再用 crxdbOpenObject(CRxDbLayerTableRecord*, ObjectId, kForRead) 直接打开图层记录并调用 getName()。
+- 线型名称通过 linetypeId() 得到 ObjectId，再用 crxdbOpenObject(CRxDbLinetypeTableRecord*, ObjectId, kForRead) 直接打开线型记录并调用 getName()。
+- 上述直接打开记录的方式参照用户上传 SDK 的官方 ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp 示例；不再使用此前失败的符号表 iterator seek 路径。
+- 颜色读取只显示 CRxDbEntity::colorIndex() 原始索引，不推断 TrueColor / ByLayer / ByBlock。用户此前单直线实测返回 255，而属性面板显示 ByLayer。
+- 线宽读取使用 CRxDbEntity::lineWeight()。
+- 每次最多展开前 30 个实体属性，其余只计数。
 
-可见入口文件为 `crx-native-plugin/src/CrxEntryPoint.cpp`。CRX 开发只在 `feature/crx-native-plugin` 分支进行；不要合并到 `main`。编译通过、实体迭代、类型标识、各项属性读取和写操作是不同验证层级，必须分别记录。
+### 2.2 CASELECT
 
-## 3. Git 与远程仓库状态（2026-11-27）
+- 使用 CRX 选择集 API 提示用户人工选择实体。
+- 读取选择集长度、实体 ObjectId、实体类型、图层、颜色索引、线型和线宽。
+- 只读，不修改图纸；用于验证选择集和实体打开路径。
+
+### 2.3 CASETBYLAYER
+
+- 先输入源颜色索引（当前允许 1–254），再输入一个已存在的目标图层名称，然后人工选择处理范围。
+- 只修改选择集中 colorIndex() 与源颜色索引完全匹配的实体；不匹配对象跳过。
+- 二次确认后，将匹配实体移至目标图层，并把颜色、线型和线宽设为 ByLayer。
+- 修改前读取原图层、原线型、原线宽和原 ACI 颜色索引；任一 setter 失败时尝试逐项回滚，并记录回滚不完整的情况。
+- 只修改所选实体本身，不修改块内嵌套子实体；不自动保存图纸；线型比例保持原值。
+- 当前明确拒绝源颜色索引 255：用户此前实测 ByLayer 实体的原始 colorIndex() 返回 255，暂不将其当作普通 ACI 颜色。
+- 目前需要用户手动输入源颜色和目标图层，尚未由 Python Excel 映射自动传入参数。
+
+### 2.4 当前验证状态（截至 2026-11-30）
+
+- 历史实测已证明：上一版 CAENTITIES 在空白图纸中可统计 0 个实体；单直线图纸可统计 1 个实体、读取失败 0；类型标识为 CRxDbLine，颜色索引原始值 255，线宽 ByLayer。
+- 历史实测中，图层/线型名称读取成功数曾为 0。当前源码已改用 SDK 官方示例中的 ObjectId 直接打开记录方式，但**本轮新代码尚未由用户本机编译或在 CAXA 2024 实机验证**，不能宣称问题已解决。
+- CASELECT 和 CASETBYLAYER 是本轮新增命令，也尚未编译或实机验证。
+- SDK 静态核对已确认：CrxDb.lib 中存在 crxdbOpenCRxDbObject、记录 getName、实体 setLayer、setLinetype、setColor、setColorIndex、setLineWeight 和 CRxCmColor::setColorMethod 导入符号；CrxEdApi.lib 中存在选择集 API 与 crxedGetInt、crxedGetStringB。
+- 未调用未确认导出的 CRxDbEntity::color() getter 或 CRxCmColor::isNone()；颜色读取仍为原始 colorIndex()。
+- 代码已实现、SDK 静态核对、MSVC 编译通过、CAXA 实机通过是不同层级，必须分别记录。
+
+可见入口文件：crx-native-plugin/src/CrxEntryPoint.cpp。编译输出路径和测试步骤见 crx-native-plugin/README_先看我.txt。
+
+## 3. Git 与远程仓库状态（2026-11-30）
 
 ### 3.1 分支
 
-- 当前开发分支：`feature/crx-native-plugin`
-- 最近一次核验时，该分支远程 HEAD 为：`813843d6eeee191854781c241e13adeec2444d8d`
-- 最近一次核验时，`main` HEAD 为：`1485f36417753f9165f107ad961163f217bf2fac`
-- 上述 SHA 是本交接文档提交之前的状态；提交本文件后，开发分支 HEAD 会更新。
-- 本轮只允许在 `feature/crx-native-plugin` 上继续工作。不要把 CRX 改动推到 `main`。
+- 仓库：y2662151417/caxa-library-helper
+- 当前开发分支：feature/crx-native-plugin
+- 本轮文档更新前，已知该分支最近提交为 70d048f13a4b3d6e3b1d911212f704248157ce29；本交接文件提交后分支 HEAD 会再次更新。
+- 主分支：main，最近核验 HEAD 为 1485f36417753f9165f107ad961163f217bf2fac。
+- 本轮只允许在 feature/crx-native-plugin 工作，不修改 main。
 
-### 3.2 .gitignore 已处理
+### 3.2 相关提交
 
-本轮已通过 GitHub 远程提交，在 `feature/crx-native-plugin` 的 `.gitignore` 中增加 Visual Studio / C++ 构建产物忽略规则。提交 SHA：
+- 56d0defa6ff1f311727d9df170c72879fe10efca：按 ObjectId 直接打开图层/线型记录；新增 CASELECT 和初版 CASETBYLAYER。
+- 454da065e700b47c013e5df30cfef54578c16775：移除未确认导出的实体颜色 getter，保留原始 colorIndex。
+- 70fd7028926f80b8169f49402d8fd0f00910fc69：增加源颜色索引筛选和颜色索引回滚。
+- 78a8d62d17af783e664428af1fbe730b50d2c04e：同步 CAHELP 命令说明和运行日志标签。
+- d23358f527f8438b4209d35b2733c3db8b744200：更新开发阶段说明，记录 B 架构和原生实体接口。
+- 70d048f13a4b3d6e3b1d911212f704248157ce29：更新插件 README 和安全测试步骤。
 
-`813843d6eeee191854781c241e13adeec2444d8d`
+### 3.3 工程目录与本地工作区
 
-新增忽略范围包括：
+- 用户上传的工作区快照已确认实际 Visual Studio 工程为 crx-native-plugin/CAXAHelper.sln，项目文件为 crx-native-plugin/CAXAHelper.vcxproj。
+- 快照中仓库根目录还存在一套内容相同的 CRX 工程副本；在用户明确授权前，不删除、不移动、不覆盖根目录副本。
+- 早期截图中的 16/17 项 Changes 是历史状态，用户随后已提交并同步多轮修改。当前 GitHub Desktop 本地 Changes 数量无法通过远程接口读取；新一轮操作必须以用户本机 GitHub Desktop 为准，不得继续引用旧数量。
+- 远程开发分支已包含 crx-native-plugin/ 工程源码和文档；不要再把这些文件描述为“尚未上传”。
+- .gitignore 已包含 Visual Studio 缓存、构建产物、CRX、PDB、日志和用户配置等忽略规则。不要提交 SDK 安装目录、Inc/Lib、官方 Samples、真实图纸、客户数据、图号/块名清单或本机配置。
 
-- Visual Studio 缓存目录：`.vs/`、`ipch/`
-- 构建目录：`build/`、`Debug/`、`Release/`、`x64/`、`Win32/`、`Intermediate/`
-- 临时/编译文件：`*.obj`、`*.pch`、`*.pdb`、`*.ilk`、`*.idb`、`*.tlog`、`*.lastbuildstate`、`*.recipe`、`*.log`、`*.exp`、`*.crx`
-- Visual Studio 用户状态和数据库文件：`*.suo`、`*.user`、`*.VC.db`、`*.VC.VC.opendb`、`*.vsidx` 等
+## 4. 工程目录保护规则
 
-用户随后在 GitHub Desktop 同步。截图中的 Changes 数量由 66 降到 16，说明忽略规则已明显减少待处理项；但仍须以本地 Git 状态为准。
-
-### 3.3 当前本地 Changes：16 个，尚未提交
-
-用户 2026-11-27 最新截图显示：
-
-- GitHub Desktop 当前仓库：`caxa-library-helper`
-- 当前分支：`feature/crx-native-plugin`
-- Changes：`16 changed files`
-- 当前选中的差异文件：`CAXAHelper.sln`
-- 差异窗口提示 LF/CRLF 行结束符转换。这是换行符提示，不等同于编译错误。
-
-截图可辨认的待处理路径包括（截图未完整显示全部 16 项，以下不是完整清单）：
-
-- `crx-native-plugin/开发阶段说明.txt`
-- `crx-native-plugin/README_先看我.txt`
-- `crx-native-plugin/CAXAHelper.cpp`
-- `crx-native-plugin/CrxEntryPoint.cpp`
-- `crx-native-plugin/src/StdAfx.cpp`
-- `crx-native-plugin/src/StdAfx.h`
-- `docs/开发阶段说明.txt`
-- `README_先看我.txt`
-- `src/CAXAHelper.cpp`
-- `src/CrxEntryPoint.cpp`
-- `src/StdAfx.cpp`
-- `src/StdAfx.h`
-- `CAXAHelper.sln`（当前差异查看器选中的文件）
-
-其余项目必须在用户本机 GitHub Desktop 中查看，不能凭截图猜测。
-
-**重要：这 16 个文件尚未提交。** 最近核验的远程分支树中尚未出现 CRX 项目目录和这些 CRX 文件；因此不能把它们描述为已上传到 GitHub。用户暂停前没有授权提交这 16 个文件，也没有授权丢弃或删除它们。
-
-## 4. 目前最重要的结构问题：重复源码目录
-
-本地 Changes 截图同时出现两组相似路径：
-
-- 仓库根目录：`src/...`、`CAXAHelper.sln` 等
-- 子目录：`crx-native-plugin/src/...`、`crx-native-plugin/...` 等
-
-之前的整理方向是把 CRX 工程放在独立的 `crx-native-plugin/` 目录中，与原有 Python 助手并列；但当前本地同时出现根目录副本和子目录副本，**尚未确认哪一套是 Visual Studio 当前实际使用的工程目录**。
-
-下一轮必须先做以下核对，再决定是否删除或移动任何文件：
-
-1. 查看 `CAXAHelper.sln` 实际所在路径及其引用的 `.vcxproj` 相对路径。
-2. 检查根目录与 `crx-native-plugin/` 下的 `.vcxproj` 是否存在、是否内容一致、各自引用了哪些源文件。
-3. 比较两套 `CAXAHelper.cpp`、`CrxEntryPoint.cpp`、`StdAfx.cpp`、`StdAfx.h` 的实际内容和文件哈希。
-4. 检查项目的 CRX SDK include/lib 路径、平台、工具集、预处理器宏、输出目录及依赖库。
-5. 根据真实项目引用确定唯一权威工程目录，再提出清理方案。未经核对和用户确认，不删除根目录副本或子目录副本。
+- 当前实际 Visual Studio 工程路径：E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln。
+- 对应项目文件：E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.vcxproj。
+- 当前源码入口：E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\src\\CrxEntryPoint.cpp。
+- 最新构建输出预期路径：E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\build\\x64\\Release\\CAXAHelper.crx。
+- 根目录的 CAXAHelper.sln、.vcxproj 和 src/ 是此前工作区快照中发现的重复副本。它们与子目录工程内容一致，但不是当前截图/构建产物对应的实际工程目录。
+- 未经用户明确确认，不删除、不移动、不覆盖根目录副本；不调整 .sln / .vcxproj 路径、SDK include/lib 路径或工具集。
 
 ## 5. 下一轮建议执行顺序
 
-1. **先验证本轮合并的只读属性读取：** Fetch/Pull `feature/crx-native-plugin`，Visual Studio 打开 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln`，选择 `Release | x64`，重新生成解决方案。
-2. 重新加载 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx`。卸载旧版或重启 CAXA，避免旧模块驻留。
-3. 在现有单直线测试图中运行一次 `CAENTITIES`。核对类型是否显示 `CRxDbLine)，以及图层、颜色索引、线型、线宽是否合理。无需另画新图。
-4. 若编译报错，提供完整错误列表和输出窗口；若 CAXA 闪退，停止重试，检查 `%TEMP%\CAXAHelper_CAENTITIES.log` 最后几行。
-5. 本轮四项属性通过后，再核对是否有可靠导出符号支持真彩色/颜色模式及线型比例；不使用未导出 API。
-6. 只读属性稳定后，再进入选择集、图层修改、删除重线、块创建和属性写入。任何写操作必须明确作用范围、预览/确认、撤销/恢复策略和失败处理，并只在图纸副本测试。
-7. 每次实质性操作更新本文件和 `crx-native-plugin/docs/开发阶段说明.txt`，记录修改、构建、实测证据与剩余风险；不把源码完成等同于实机通过。
+1. GitHub Desktop 确认当前分支为 feature/crx-native-plugin，点击 Fetch origin → Pull origin。
+2. Visual Studio 打开完整路径 E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\CAXAHelper.sln，选择 Release | x64，执行“生成 → 重新生成解决方案”。
+3. 成功后确认新文件：E:\\CAXA助手\\caxa-library-helper\\crx-native-plugin\\build\\x64\\Release\\CAXAHelper.crx。卸载旧版插件或重启 CAXA，再加载新 CRX。
+4. 在现有单直线测试图运行 CAENTITIES，确认类型、图层名称、颜色索引、线型名称和线宽。
+5. 运行 CASELECT，选择同一条直线，确认选择集总数、成功打开实体数和读取失败数。
+6. 只在自制临时图中运行 CASETBYLAYER：创建/确认目标图层 0，画一条颜色索引为 1 的测试直线，输入源颜色 1、目标图层 0，选择该直线并二次确认；检查属性后执行一次撤销。
+7. 若编译失败，提供完整错误列表和“输出”窗口；若 CAXA 闪退，不要重复运行，读取 %TEMP%\\CAXAHelper_CAENTITIES.log 最后几行。
+8. 上述 CRX 原生功能实机通过后，再设计并实现 Python → AHK → CRX 的参数通信，让 Python 的 Excel 映射驱动源颜色和目标图层；不要在底层 API 尚未验证前接入完整悬浮窗。
+9. 每次实质性操作更新本文件和 crx-native-plugin/docs/开发阶段说明.txt，记录修改、构建、实测证据与剩余风险；不把源码完成等同于实机通过。
 
 ## 6. 后续协作硬规则
 
@@ -158,7 +154,7 @@ CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject
 
 ## 8. 新对话可直接发送的指令
 
-> 继续 CAXA CRX 原生插件开发。先读取根目录 `CRX_NATIVE_PLUGIN_HANDOFF.md` 和 `crx-native-plugin/docs/开发阶段说明.txt`，检查 `feature/crx-native-plugin` 当前 HEAD 与工作区状态。CAENTITIES 的最小实体迭代已在空白图纸（0 个实体、0 个读取失败）和单直线图纸（1 个实体、0 个读取失败）实机通过。最新源码已增加第一项实体属性读取：通过 SDK 的 `CRxObject::isA() -> CRxClass::name()` 读取前 30 个成功打开实体的运行时类型；该源码尚未由用户本机编译或在 CAXA 2024 实测。下一步只做本轮 `Release | x64` 编译和现有单直线测试，不要继续增加其他属性 API。不要重做已通过步骤，不要丢弃或重置本地修改。所有修改只提交到 `feature/crx-native-plugin`，不得合并 `main`；每次实质性操作更新交接文件和阶段说明。
+> 继续 CAXA CRX 原生插件开发。先读取仓库根目录 CRX_NATIVE_PLUGIN_HANDOFF.md 和 crx-native-plugin/docs/开发阶段说明.txt，检查 feature/crx-native-plugin 当前 HEAD 与本地 Changes。用户已确认方案 B：Python/Tk 保留界面、Excel 映射和流程控制；CRX 负责 CAXA 原生实体操作；AHK 只作必要的窗口激活和命令分发。当前源码命令包括 CAHELP、CAINFO、CALAYERS、CAENTITIES、CASELECT、CASETBYLAYER。最新代码已实现按 ObjectId 直接打开图层/线型记录、选择集只读检查，以及按源颜色索引筛选后修改目标层和 ByLayer 属性；但本轮代码尚未由用户本机 Release|x64 编译或 CAXA 2024 实测。下一步按本文件第 5 节统一验证，不要重做已通过步骤，不要丢弃或重置本地修改。所有改动只提交到 feature/crx-native-plugin，不得合并 main；每次实质性操作更新交接文件和阶段说明。
 
 ### 2026-11-30｜新对话恢复与远程仓库核查
 
@@ -676,3 +672,46 @@ CAENTITIES 使用 `CRxDb::kForRead` 打开实体。类型标识使用 `CRxObject
 - 本轮只完成 SDK 静态核对与源码提交；当前没有 Windows/MSVC/CAXA 2024 环境，**尚未编译或实机验证**。
 - 暂不要求用户立即再编译。待集中开发批次完成后，再统一 Fetch/Pull、Release|x64 重新生成和实机验证。
 - 后续统一验证仍需确认图层/线型名称读取成功，并回归确认实体数量、类型、颜色索引和线宽。
+
+
+### 2026-11-30｜按方案 B 推进 CRX 原生实体操作接口
+
+#### 架构确认
+- 用户确认采用方案 B：Python/Tk 保留悬浮窗、Excel 图号/正式块名映射、配置和流程控制；CRX 负责 CAXA 内部实体/图层/线型/颜色/线宽等原生数据库操作；AHK 只保留窗口激活和命令分发。
+- 该决策已确认，但 Python/AHK/CRX 之间的正式通信协议尚未实现。本轮先完成 CRX 引擎接口，不修改 Python 助手，不覆盖现有 UI 和映射。
+
+#### SDK 核对
+- 从用户上传的 CRX SDK 官方示例 ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp 核实 crxdbOpenObject(pLinetypeRecord, linetypeObjectId, CRxDb::kForRead) 后调用记录 getName() 的方式。
+- dbmain.h 声明实体 layerId()/linetypeId()、数据库对象打开函数、实体 setLayer/setLinetype/setColor/setColorIndex/setLineWeight 等接口。
+- crxedcds.h 与 Chapter05 SelectionSet 官方样例核实 crxedSSGet、crxedSSLength、crxedSSName、crxedSSFree 以及输入函数。
+- 静态导入符号核对：CrxDb.lib 有 crxdbOpenCRxDbObject、图层/线型记录 getName、实体 setLayer、setLinetype、setColor、setColorIndex、setLineWeight、CRxCmColor::setColorMethod；CrxEdApi.lib 有选择集 API、crxedGetInt、crxedGetStringB。
+- 明确不调用未确认导出的 CRxDbEntity::color() getter 或 CRxCmColor::isNone()；CAENTITIES 继续显示原始 colorIndex。
+
+#### 源码修改与提交
+- crx-native-plugin/src/CrxEntryPoint.cpp：
+  - 图层和线型名称读取改为根据实体 ObjectId 直接打开对应记录，避免此前失败的 iterator seek 路径。
+  - 新增 CASELECT：人工选择实体后只读统计和读取属性。
+  - 新增 CASETBYLAYER：输入源颜色索引（1-254）和已存在目标图层，人工选择处理范围；只修改选集中 colorIndex 匹配的实体；确认后设置目标图层、颜色/线型/线宽随层。
+  - 写操作按实体读取原图层、线型、线宽和源 ACI 颜色索引；失败时尝试逐项回滚并统计回滚不完整情况。
+  - 不自动保存，不修改块内嵌套子实体，线型比例保持原值。源颜色索引 255 被拒绝，因为用户此前测试中 ByLayer 实体的原始索引返回 255。
+  - CAHELP 同步列出新命令。
+- crx-native-plugin/docs/开发阶段说明.txt：更新方案 B 职责分工、命令清单、API 依据、未验证状态和下一步测试步骤。
+- crx-native-plugin/README_先看我.txt：更新命令说明和写操作安全步骤。
+- 本轮提交：
+  - 56d0defa6ff1f311727d9df170c72879fe10efca：直接按 ObjectId 打开图层/线型记录，新增 CASELECT 和初版 CASETBYLAYER。
+  - 454da065e700b47c013e5df30cfef54578c16775：移除未确认导出的实体颜色 getter。
+  - 70fd7028926f80b8169f49402d8fd0f00910fc69：增加源颜色索引筛选和颜色索引回滚。
+  - 78a8d62d17af783e664428af1fbe730b50d2c04e：同步 CAHELP 和运行日志说明。
+  - d23358f527f8438b4209d35b2733c3db8b744200：更新开发阶段说明。
+  - 70d048f13a4b3d6e3b1d911212f704248157ce29：更新插件 README。
+
+#### 验证边界
+- 当前完成源码修改和 SDK 静态 API/导入符号核对。
+- 尚未由用户本机 Visual Studio Release|x64 编译；尚未在 CAXA 2024 实机加载和运行。
+- CAENTITIES 的 ObjectId 直接打开记录路径尚未验证；CASELECT 选择集 API 尚未验证；CASETBYLAYER 写操作及回滚尚未验证。
+- CASETBYLAYER 只能先在自制临时图/副本测试；不要对公司真实图纸运行。
+
+#### 下一步
+- 按本文件第 5 节一次性完成 Fetch/Pull、Release|x64 重新生成、重新加载 CRX、CAENTITIES/CASELECT 回归和 CASETBYLAYER 临时图测试。
+- 上述通过后，再把 Python Excel 映射的源颜色与目标图层参数接入 CRX；不重写 Python 界面，不让 AHK 负责核心实体修改。
+
