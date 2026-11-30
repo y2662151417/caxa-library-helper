@@ -156,7 +156,7 @@
 
 ## 8. 新对话可直接发送的指令
 
-> 继续 CAXA CRX 原生插件开发。先读取根目录 `CRX_NATIVE_PLUGIN_HANDOFF.md` 和 `crx-native-plugin/docs/开发阶段说明.txt`，检查 `feature/crx-native-plugin` 当前 HEAD 与工作区状态。Release|x64 已由用户本机编译通过；CAENTITIES 最小只读诊断版已在空白图纸（0 个实体、0 个读取失败）和单直线图纸（1 个实体、0 个读取失败）实测通过，确认真实实体的 getEntity() 成功读取。不要重做已通过步骤，不要丢弃或重置本地修改。下一项待用户确认后，只增加一种实体运行时类型读取；先核对 SDK API，再单独编译和实测。所有修改只提交到 `feature/crx-native-plugin`，不得合并 `main`；每次实质性操作更新交接文件和阶段说明。
+> 继续 CAXA CRX 原生插件开发。先读取根目录 `CRX_NATIVE_PLUGIN_HANDOFF.md` 和 `crx-native-plugin/docs/开发阶段说明.txt`，检查 `feature/crx-native-plugin` 当前 HEAD 与工作区状态。CAENTITIES 的最小实体迭代已在空白图纸（0 个实体、0 个读取失败）和单直线图纸（1 个实体、0 个读取失败）实机通过。最新源码已增加第一项实体属性读取：通过 SDK 的 `CRxObject::isA() -> CRxClass::name()` 读取前 30 个成功打开实体的运行时类型；该源码尚未由用户本机编译或在 CAXA 2024 实测。下一步只做本轮 `Release | x64` 编译和现有单直线测试，不要继续增加其他属性 API。不要重做已通过步骤，不要丢弃或重置本地修改。所有修改只提交到 `feature/crx-native-plugin`，不得合并 `main`；每次实质性操作更新交接文件和阶段说明。
 
 ### 2026-11-30｜新对话恢复与远程仓库核查
 
