@@ -427,3 +427,24 @@ CAXA 助手开发阶段（按顺序实施）
 - CALAYERS 的名称缓冲区释放：尚未解决；跳过释放后不再闪退。
 - CAHELP、CAINFO：本次回归正常。
 - 其他实体读取、选择集与写入功能的验证状态不因本次结果改变。
+
+
+### 2026-11-30｜CALAYERS 内存释放修复候选版：改用 CAXA CRX 分配器
+
+#### 对已上传 SDK 压缩包 CRX(2).zip 的直接核查
+- `CRX/Inc/dbsymtb.h` 第 579、904 行声明 `virtual CDraft::ErrorStatus getName(CxCHAR*& pName) const;`；旁边注释掉的 const 指针重载并非当前接口。头文件没有写明输出缓冲区所有权，也没有提供 getName 的实现。
+- `CRX/Inc/crxmem.h` 声明 CAXA 导出的 `crx_malloc(size_t)` 与 `crx_free(void*)`；`crxDefine.h` 将 `acad_free` 映射到 `crx_free`。
+- SDK 的 `CRX/Lib/CrxDb.lib` 导入符号同时包含 `CRxDbLayerTableRecord::getName(CxCHAR*&)`、`CRxDbLinetypeTableRecord::getName(CxCHAR*&)`、`crx_malloc` 和 `crx_free`，这些符号来自同一 CrxDb.dll。它不能直接证明 getName 内部具体调用 crx_malloc，但支持释放时使用 CAXA 数据库模块的配套分配器，而不是插件 CRT 的 `free()`。
+- 官方 OperateLayer 示例确实使用 `free()`，但示例并未解释所有权约定；示例和当前插件均为 Release x64、v142、`/MD`，因此目前没有证据支持“项目 CRT 运行库配置不一致”这一解释。
+- `crxmem.h` 注释说明其通用分配函数已被新 buffer API 取代；`crxutmem.h` 的 `crxutDelBuffer/crxutDelString` 是与 `crxutNewBuffer/crxutNewString` 配对的编辑器缓冲区 API。现有 SDK 内容没有证据证明 getName 输出由该 API 分配，因此不擅自用它释放 getName 缓冲区。
+
+#### 本次源码改动
+- CALAYERS：去掉临时泄漏式绕过，改为 `crx_free(pLayerName)`，并在释放前后记录日志。
+- CAReadLayerNameById：`free(pName)` 改为 `crx_free(pName)`。
+- CAReadLinetypeNameById：`free(pName)` 改为 `crx_free(pName)`。
+- 显式包含 `crxmem.h`；未改工具集、运行库、其他命令流程。
+
+#### 证据边界与实机验证
+- 这是依据 CAXA SDK 导出内存管理 API 作出的最有根据的修复候选，不是已从 getName 二进制实现中直接证明的所有权结论；SDK 压缩包没有 CrxDb.dll 本体，只有头文件和导入库。
+- 必须先 Release|x64 编译。若链接通过，再在空白测试图中仅执行一次 CALAYERS。成功且日志出现 `After crx_free(layer name)` 才能确认释放边界已通过；如闪退，停止重试并保留最新日志，不能把此候选当成已修复。
+- CAReadLayerNameById/CAReadLinetypeNameById 的改动需待后续 CAENTITIES 实机验证，不应因 CALAYERS 通过而视为已验证。
