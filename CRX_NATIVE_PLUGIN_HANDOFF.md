@@ -245,3 +245,22 @@
 - 不纳入 docs.zip、根目录重复的 .sln/.vcxproj/src、根目录原助手的说明文件、.vs/、build/、.vcxproj.user、编译产物、日志、缓存和 SDK 文件。没有删除或覆盖本地任何文件。
 - 为避免远程新增文件与用户本地尚未提交的同路径文件产生 Git 冲突，本轮不通过 GitHub API 直接创建这 8 个文件。安全同步顺序为：用户先 Fetch/Pull 远程文档提交；随后在 GitHub Desktop 中只勾选上述 8 个子目录文件，提交并 Push；根目录重复副本和 docs.zip 保持未勾选。初始源码提交完成后，后续已跟踪文件可由助手直接在该分支修改，再由用户 Fetch/Pull 同步，无需反复下载完整工程。
 - 当前没有修改 C++ 源码，没有创建插件源文件的远程提交，没有编译或 CAXA 实机测试。当前唯一待办是完成上述 8 个文件的初始纳入和远程同步。
+
+
+### 2026-11-30｜正式插件工程首次提交并完成远程核验
+
+- 用户在 GitHub Desktop 将正式工程的 8 个文件提交并 Push 到独立分支 `feature/crx-native-plugin`；提交信息为 `feat: add native CRX plugin project`。
+- 远程提交 SHA：`3233a8f34ab50d3f7e8af86be698ff63fc34566c`；父提交为本交接记录提交 `5de00ac89b66adcaef17b751c956e69a6413719a`。
+- 通过 GitHub 分支接口确认远程分支 HEAD 已指向上述提交；并逐个读取远程文件，确认以下 8 个路径全部存在且可正常读取：
+  - `crx-native-plugin/CAXAHelper.sln`
+  - `crx-native-plugin/CAXAHelper.vcxproj`
+  - `crx-native-plugin/README_先看我.txt`
+  - `crx-native-plugin/docs/开发阶段说明.txt`
+  - `crx-native-plugin/src/CAXAHelper.cpp`
+  - `crx-native-plugin/src/CrxEntryPoint.cpp`
+  - `crx-native-plugin/src/StdAfx.cpp`
+  - `crx-native-plugin/src/StdAfx.h`
+- GitHub 返回的该提交文件清单恰好是上述 8 个新增文件；没有把根目录重复副本、`docs.zip`、构建产物或 SDK 文件纳入该提交。
+- 本轮只完成远程提交核验和交接日志更新，没有修改 C++ 源码，没有执行本地 Windows 编译，也没有进行 CAXA 2024 实机测试。
+- 当前远程工程已具备可直接修改的已跟踪源码路径。后续对这 8 个已跟踪文件的修改可以直接提交到 `feature/crx-native-plugin`，用户在 GitHub Desktop Fetch/Pull 即可同步，无须再次下载完整工程。
+- 下一步严格按阶段顺序：用户在本机确认本地分支已 Push 同步后，加载正式插件 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`（不是 `Hello1.crx`），依次测试 `CAHELP`、`CAINFO`、`CALAYERS`。记录每条命令的实际结果；正式插件未通过这一步前，不新增实体扫描命令。
