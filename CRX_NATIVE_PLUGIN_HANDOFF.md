@@ -522,3 +522,9 @@
 - 同步更新 `crx-native-plugin/docs/开发阶段说明.txt`。
 - 当前仍为待验证源码：未执行用户本机 MSVC 编译，未在 CAXA 2024 实机验证；不能声称消息框或日志已经成功运行。
 - 用户下一步：Fetch/Pull `feature/crx-native-plugin`，Release|x64 重新生成；成功后在空白图纸运行一次 CAENTITIES。若正常，截图发送结果消息框；若闪退，打开资源管理器地址栏输入 `%TEMP%\\`，读取 `CAXAHelper_CAENTITIES.log` 最后几行。
+
+
+#### 持久输出实现的静态复核修正
+
+- 复读远程源码时发现 C++ 换行转义存在重复反斜杠；已修正日志 CRLF 与命令/消息框换行字符串。
+- 该修正只涉及字符串转义；未进行本机编译或 CAXA 实机验证。

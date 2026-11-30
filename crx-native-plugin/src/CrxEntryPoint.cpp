@@ -166,7 +166,7 @@ static void CAEntitiesWriteLog(const char* message)
         &bytesWritten,
         NULL);
 
-    const char newline[] = "\\r\\n";
+    const char newline[] = "\r\n";
     WriteFile(hFile, newline, 2, &bytesWritten, NULL);
     FlushFileBuffers(hFile);
     CloseHandle(hFile);
@@ -183,7 +183,7 @@ static void CAEntitiesShowMessage(const CxCHAR* resultText)
 {
     CString message;
     message.Format(
-        _T("%s\\n\\n诊断日志位置：\\n%s"),
+        _T("%s\n\n诊断日志位置：\n%s"),
         resultText,
         (LPCTSTR)CAEntitiesLogPath());
 
@@ -204,7 +204,7 @@ static void CmdCAEntities()
 {
     CAEntitiesWriteLog("----- CAENTITIES diagnostic run -----");
     CAEntitiesWriteLog("Stage 0: command entered");
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 0：命令已进入。"));
 
     CRxDbHostApplicationServices* pServices = crxdbHostApplicationServices();
     if (pServices == NULL)
@@ -222,14 +222,14 @@ static void CmdCAEntities()
         return;
     }
     CAEntitiesWriteLog("Stage 1: working database acquired");
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 1：已取得当前数据库。"));
 
     CRxDbBlockTable* pBlockTable = NULL;
     CAEntitiesWriteLog("Stage 2: before getBlockTable");
     CDraft::ErrorStatus status =
         pDatabase->getBlockTable(pBlockTable, CRxDb::kForRead);
     CAEntitiesWriteStatus("Stage 2: getBlockTable status", static_cast<int>(status));
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 2：getBlockTable 状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pBlockTable == NULL)
@@ -249,7 +249,7 @@ static void CmdCAEntities()
     pBlockTable->close();
     CAEntitiesWriteStatus("Stage 3: model space getAt status", static_cast<int>(status));
 
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 3：打开模型空间状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pModelSpace == NULL)
@@ -266,7 +266,7 @@ static void CmdCAEntities()
     CAEntitiesWriteLog("Stage 4: before creating model space iterator");
     status = pModelSpace->newIterator(pEntityIter, true, true);
     CAEntitiesWriteStatus("Stage 4: newIterator status", static_cast<int>(status));
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 4：newIterator 状态=%d。"),
         static_cast<int>(status));
 
     if (status != CDraft::eOk || pEntityIter == NULL)
@@ -312,14 +312,14 @@ static void CmdCAEntities()
     CAEntitiesWriteLog("Stage 5: entity loop completed");
     CAEntitiesWriteStatus("Final entity count", entityCount);
     CAEntitiesWriteStatus("Final unreadable count", unreadableCount);
-    crxutPrintf(_T("\\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
-    crxutPrintf(_T("\\n模型空间实体总数：%d"), entityCount);
-    crxutPrintf(_T("\\n读取失败数量：%d"), unreadableCount);
-    crxutPrintf(_T("\\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
+    crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
+    crxutPrintf(_T("\n模型空间实体总数：%d"), entityCount);
+    crxutPrintf(_T("\n读取失败数量：%d"), unreadableCount);
+    crxutPrintf(_T("\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
 
     CString resultText;
     resultText.Format(
-        _T("执行完成。\\n模型空间实体总数：%d\\n读取失败数量：%d\\n\\n本命令仅统计实体数量，没有修改图纸。"),
+        _T("执行完成。\n模型空间实体总数：%d\n读取失败数量：%d\n\n本命令仅统计实体数量，没有修改图纸。"),
         entityCount,
         unreadableCount);
     CAEntitiesShowMessage(resultText);
