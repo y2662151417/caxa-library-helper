@@ -138,17 +138,25 @@ struct CAEntityLayerInfo
     }
 };
 
-static const CxCHAR* CAColorModeLabel(int colorIndex)
+static const CxCHAR* CAColorModeLabel(const CRxCmColor& color)
 {
-    if (colorIndex == 256)
+    if (color.isByLayer())
     {
         return _T("ByLayer");
     }
-    if (colorIndex == 0)
+    if (color.isByBlock())
     {
         return _T("ByBlock");
     }
-    return _T("ACI/其他");
+    if (color.isByColor())
+    {
+        return _T("TrueColor");
+    }
+    if (color.isByACI())
+    {
+        return _T("ACI");
+    }
+    return _T("其他");
 }
 
 static const CxCHAR* CALineWeightModeLabel(int lineWeight)
@@ -370,7 +378,8 @@ static void CmdCAEntities()
             layerName = layerIt->second.name;
         }
 
-        const int colorIndex = static_cast<int>(pEntity->colorIndex());
+        const CRxCmColor entityColor = pEntity->color();
+        const int colorIndex = static_cast<int>(entityColor.colorIndex());
         const int lineWeight = static_cast<int>(pEntity->lineWeight());
 
         CString linetypeName = _T("(未知线型)");
@@ -392,7 +401,7 @@ static void CmdCAEntities()
                 entityCount,
                 pEntityTypeName,
                 (LPCTSTR)layerName,
-                CAColorModeLabel(colorIndex),
+                CAColorModeLabel(entityColor),
                 colorIndex,
                 (LPCTSTR)linetypeName,
                 CALineWeightModeLabel(lineWeight),
