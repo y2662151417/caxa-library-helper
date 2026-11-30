@@ -5,6 +5,7 @@
 #include "crxedcds.h"
 #include "crxdocman.h"
 #include "dbapserv.h"
+#include "dbmain.h"
 #include "dbsymtb.h"
 #include "rxclass.h"
 
