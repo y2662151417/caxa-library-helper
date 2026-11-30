@@ -218,10 +218,14 @@ static void CmdCALayers()
 
         if (pLayerName != NULL)
         {
-            free(pLayerName);
+            // One-shot diagnostic: retain the SDK name buffer temporarily.
+            // The official ObjectCRX sample uses free(); this bypass is only
+            // to determine whether this specific release boundary triggers
+            // the observed host heap-corruption crash.
+            CALayersWriteLog("Diagnostic: layer name buffer intentionally not freed");
             pLayerName = NULL;
         }
-        CALayersWriteLog("Layer name buffer released");
+        CALayersWriteLog("Layer name buffer release bypassed for diagnostic");
 
         CALayersWriteLog("Before layer color().colorIndex()");
         const int colorIndex = pRecord->color().colorIndex();
