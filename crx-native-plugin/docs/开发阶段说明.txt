@@ -12,18 +12,18 @@ CAXA 助手开发阶段（按顺序实施）
 - 只读读取当前图纸和图层信息。
 - 用户反馈三个命令均有响应；完整命令历史和输出尚未留存，因此本阶段输出准确性仍待复核。
 
-阶段 2：图层与实体特性（最小实体读取诊断已通过；属性读取待逐项恢复）
-- 当前 CAENTITIES 源码是最小只读诊断版：遍历当前图纸模型空间并统计实体总数、读取失败数；尚未恢复按图层分布、实体类型、颜色、线型、线宽等属性读取。
-- 原计划功能仍是：最多逐项显示前 30 个实体的类型、所属图层、颜色索引及可确认的模式（ByLayer/ByBlock）；其他索引仅显示索引值，不判断是否为真彩色；同时显示线型名称和线宽模式/数值；其余实体只计数，避免命令行输出过长。该功能范围不代表当前诊断版已实现。
-- CAXA 2024 SDK 的 dbmain.h 虽声明 CRxDbEntity::color()，但随附 CrxDb.lib 未导出该实体颜色函数；后续若恢复实体颜色读取，应使用已导出的 CRxDbEntity::colorIndex()。因此当前已知读取路径不能可靠区分 TrueColor。
-- 源码与 SDK 头文件编码不同：CrxEntryPoint.cpp 使用 UTF-8 BOM；CAXA SDK 头文件 dbsymtb.h 为 GBK。项目 Debug|x64 和 Release|x64 均使用 /source-charset:.936，由 BOM 识别本工程 UTF-8 源文件、按 GBK 解析无 BOM 的 SDK 头文件；不再全局使用 /utf-8。
-- 当前只扫描模型空间；不递归块定义内部实体，不扫描布局空间。
-- 当前读取对象统一使用 CRxDb::kForRead；不调用 set*/erase 方法，不修改图纸。
-- API 依据：ObjectCRX_Samples/Chapter02_BasicObjects/GetEntsOnLayer，以及 dbmain.h、dbsymtb.h、dbid.h、crxdb.h 中的实体、图层表、线型表和块表接口。
-- 编译状态（2026-11-30 用户本机验证）：Release|x64 重新生成成功，1 个项目成功、0 失败、0 跳过；此前 C4828 编码警告和实体颜色 API 链接错误均未再出现。
-- 空白图纸实机测试（2026-11-30）：CAENTITIES 正常完成，模型空间实体总数 0、读取失败数量 0。验证了数据库/块表/模型空间/迭代器创建及空集合结束路径。
-- 单实体实机测试（2026-11-30，用户截图）：用户在模型空间绘制一条简单直线后运行 CAENTITIES，消息框显示模型空间实体总数 1、读取失败数量 0。当前源码仅在 getEntity() 返回 eOk 且实体指针非空时增加实体计数，因此该结果确认至少一次真实实体的 getEntity() 成功；实体 close()、迭代器 step() 随后执行，命令正常完成。单实体读取循环已通过实机验证。
-- 当前诊断版仍不读取实体运行时类型、图层、颜色、线型或线宽；这些属性读取尚未恢复。下一步待用户确认后，只增加实体运行时类型这一项，保持只读，并单独编译、实测。
+阶段 2：图层与实体特性（运行时类型读取源码已加入，待本机编译与实测）
+- 当前 CAENTITIES 在最小只读实体计数基础上，新增第一项实体属性：运行时类型名称。通过实体基类 CRxObject 的 isA() 取得 CRxClass，再调用 CRxClass::name() 取得 CxCHAR 类型名称。
+- 为控制风险，只对前 30 个成功读取的模型空间实体调用运行时类型 API；其余实体继续计数，不读取类型。每个实体仍以 CRxDb::kForRead 打开，完成类型读取后 close()；不调用任何 set*/erase 方法。
+- 输出包括实体总数、读取失败数、前 30 个实体类型名称、类型名称无法识别数量；结果消息框保留完整列表，临时日志记录 isA()/name() 调用前后的阶段信息及 SDK 类标识。
+- SDK 依据（用户上传 CRX(1).zip，已解压核对）：CRX/Inc/dbmain.h 中 CRxDbEntity 声明 CRX_DECLARE_DYNAMIC；CRX/Inc/rxobject.h 声明 CRxObject::isA()；CRX/Inc/rxclass.h 声明 CRxClass::name() 并定义公开的 m_lpszClassName；CRX/Inc/crxChar.h 定义 CxCHAR 为 wchar_t。
+- 导入库静态符号核对：CRX/Lib/Crx.lib 含 CRxObject::isA 与 CRxClass::name；CRX/Lib/CrxDb.lib 含 CRxDbEntity::isA、CRxDbLine::isA、CRxDbCircle::isA、CRxDbArc::isA。该核对降低了再次遇到“头文件声明存在但导入库未导出”类链接错误的风险，但不替代用户本机实际编译。
+- 运行时类型名称预计按 SDK 类名输出，例如直线类的运行时类标识为 CRxDbLine；实际 CAXA 2024 返回值仍须实机确认。
+- 当前仍只扫描模型空间；不递归块定义内部实体，不扫描布局空间。
+- 当前版本仍为只读，不改变实体、图层或图纸。
+- 编译状态：本轮仅提交源码，尚未由用户本机 Visual Studio Release|x64 编译；不能标记为构建通过。
+- 实机状态：待用户加载本轮新 CRX 后，在原有单直线测试图中运行 CAENTITIES；预期实体总数 1、读取失败 0，类型列表显示一项直线运行时类名。若闪退，停止重试并检查消息框/日志。
+- 本轮通过后再考虑加入图层读取；不得同时加入颜色、线型、线宽或修改功能。
 
 阶段 3：选择集与块操作
 - 读取用户框选/选择的实体。
@@ -139,3 +139,41 @@ CAXA 助手开发阶段（按顺序实施）
 - 仅更新开发阶段说明和交接记录；没有修改 C++ 源码、工程配置或构建产物。
 - 没有修改 main 分支，没有删除、移动或覆盖用户本地文件。
 - 当前已加载插件无需 Fetch/Pull 或重新编译。
+
+
+### 2026-11-30｜CAENTITIES 增加第一项实体属性：运行时类型读取
+
+#### SDK 静态核对
+
+- 从用户上传的 CRX(1).zip 解压并检查 SDK 文件：
+  - `CRX/Inc/dbmain.h`：`CRxDbEntity` 声明 `CRX_DECLARE_DYNAMIC`。
+  - `CRX/Inc/rxobject.h`：`CRxObject::isA() const`。
+  - `CRX/Inc/rxclass.h`：`CRxClass::name() const`、`m_lpszClassName`。
+  - `CRX/Inc/crxChar.h`：`CxCHAR` 定义为 `wchar_t`。
+  - `CRX/Lib/Crx.lib`：确认导出 `CRxObject::isA` 与 `CRxClass::name`。
+  - `CRX/Lib/CrxDb.lib`：确认导出 `CRxDbEntity::isA`、`CRxDbLine::isA`、`CRxDbCircle::isA`、`CRxDbArc::isA`。
+- 因此选择 SDK 原生 RTTI 路径 `pEntity->isA()->name()`；不使用标准 C++ `dynamic_cast`，不再引入此前出现过未导出符号风险的实体颜色 API。
+
+#### 本轮源码修改
+
+- 修改 `crx-native-plugin/src/CrxEntryPoint.cpp`：
+  - 显式 include `rxclass.h`。
+  - CAHELP 同步说明 CAENTITIES 现在读取实体运行时类型。
+  - CAENTITIES 对前 30 个成功读取的模型空间实体调用 `isA()` 与 `name()`，显示实体序号及运行时类名。
+  - 对空类描述符/空类名做兜底显示；超过前 30 个实体只计数，不继续读取类型。
+  - 结果消息框显示类型列表和统计；临时日志记录类型 API 调用前后阶段及类标识，便于定位异常。
+  - 仍以 `CRxDb::kForRead` 打开实体；不修改图纸，不读取图层/颜色/线型/线宽。
+- 修改本文件记录开发范围与 SDK 符号核验。
+
+#### 验证边界与用户下一步
+
+- 当前完成的是 SDK 头文件/导入库静态核对及源码修改；没有可用的 Windows + MSVC + CAXA 2024 编译环境，**尚未编译，尚未实机验证**。
+- 用户需 Fetch/Pull `feature/crx-native-plugin`，在 Visual Studio 打开 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\CAXAHelper.sln`，选择 `Release | x64`，重新生成解决方案。
+- 成功后重新加载 `E:\CAXA助手\caxa-library-helper\crx-native-plugin\build\x64\Release\CAXAHelper.crx`。先卸载旧插件或重启 CAXA，避免旧版本仍驻留。
+- 在之前那张只有一条简单直线的测试图中运行一次 `CAENTITIES`。预期：实体总数 1、读取失败 0、类型列表 1 项，显示 SDK 直线类名（预计 `CRxDbLine`，以实机结果为准）。
+- 若编译报错，发完整错误列表/输出窗口；若 CAXA 闪退，不要重试，读取消息框给出的 `%TEMP%\CAXAHelper_CAENTITIES.log` 最后几行。
+- 本轮不需要更改测试图内容，不需要新建圆或其他图元；不做任何写操作。
+
+#### 本轮操作范围
+
+- 仅修改 C++ 入口源码及开发阶段说明；未修改工程配置、主分支或用户本地文件。

@@ -4,6 +4,7 @@
 #include "crxdocman.h"
 #include "dbapserv.h"
 #include "dbsymtb.h"
+#include "rxclass.h"
 
 // -----------------------------------------------------------------------------
 // CAHELP: list the commands currently provided by this development build.
@@ -14,7 +15,7 @@ static void CmdCAHelp()
     crxutPrintf(_T("\nCAHELP      - 显示助手命令说明"));
     crxutPrintf(_T("\nCAINFO      - 读取当前图纸名称和完整路径"));
     crxutPrintf(_T("\nCALAYERS    - 读取当前图纸的图层名称和颜色索引"));
-    crxutPrintf(_T("\nCAENTITIES  - 诊断版：只读统计模型空间实体数量"));
+    crxutPrintf(_T("\nCAENTITIES  - 只读统计模型空间实体数量及前30个实体类型"));
     crxutPrintf(_T("\n当前版本仅执行读取操作，不修改图纸。"));
     crxutPrintf(_T("\n=============================="));
 }
@@ -282,6 +283,11 @@ static void CmdCAEntities()
 
     int entityCount = 0;
     int unreadableCount = 0;
+    int runtimeTypeReadCount = 0;
+    int unknownTypeCount = 0;
+    const int maxRuntimeTypeDetails = 30;
+    CString entityTypeDetails;
+
     CAEntitiesWriteLog("Stage 4 complete: iterator created; entering entity loop");
 
     while (!pEntityIter->done())
@@ -292,6 +298,69 @@ static void CmdCAEntities()
         if (status == CDraft::eOk && pEntity != NULL)
         {
             ++entityCount;
+
+            // Limit RTTI inspection to the first 30 successfully opened entities.
+            // The entity remains open while isA() and CRxClass::name() are queried.
+            if (entityCount <= maxRuntimeTypeDetails)
+            {
+                CAEntitiesWriteStatus("Runtime type lookup begins for entity", entityCount);
+
+                CRxClass* pRuntimeClass = pEntity->isA();
+                CAEntitiesWriteLog("Runtime type lookup: CRxObject::isA returned");
+
+                const CxCHAR* pTypeName = NULL;
+                if (pRuntimeClass != NULL)
+                {
+                    CAEntitiesWriteLog("Runtime type lookup: before CRxClass::name");
+                    pTypeName = pRuntimeClass->name();
+                    CAEntitiesWriteLog("Runtime type lookup: CRxClass::name returned");
+                }
+
+                if (pTypeName != NULL && pTypeName[0] != 0)
+                {
+                    CString typeLine;
+                    typeLine.Format(_T("%d. %s"), entityCount, pTypeName);
+
+                    if (!entityTypeDetails.IsEmpty())
+                    {
+                        entityTypeDetails += _T("\n");
+                    }
+                    entityTypeDetails += typeLine;
+                    ++runtimeTypeReadCount;
+
+                    crxutPrintf(_T("\n实体 %d 类型：%s"), entityCount, pTypeName);
+                }
+                else
+                {
+                    CString typeLine;
+                    typeLine.Format(_T("%d. (无法识别类型)"), entityCount);
+
+                    if (!entityTypeDetails.IsEmpty())
+                    {
+                        entityTypeDetails += _T("\n");
+                    }
+                    entityTypeDetails += typeLine;
+                    ++unknownTypeCount;
+
+                    crxutPrintf(_T("\n实体 %d 类型：无法识别"), entityCount);
+                }
+
+                // m_lpszClassName is the SDK's narrow class identifier; keep it
+                // in the diagnostic log for post-run or post-crash review.
+                char typeLogLine[256] = { 0 };
+                if (pRuntimeClass != NULL && pRuntimeClass->m_lpszClassName != NULL)
+                {
+                    sprintf_s(typeLogLine, sizeof(typeLogLine),
+                        "Entity %d runtime class: %s",
+                        entityCount, pRuntimeClass->m_lpszClassName);
+                }
+                else
+                {
+                    sprintf_s(typeLogLine, sizeof(typeLogLine),
+                        "Entity %d runtime class: <unknown>", entityCount);
+                }
+                CAEntitiesWriteLog(typeLogLine);
+            }
         }
         else
         {
@@ -312,16 +381,38 @@ static void CmdCAEntities()
     CAEntitiesWriteLog("Stage 5: entity loop completed");
     CAEntitiesWriteStatus("Final entity count", entityCount);
     CAEntitiesWriteStatus("Final unreadable count", unreadableCount);
+    CAEntitiesWriteStatus("Runtime type names read", runtimeTypeReadCount);
+    CAEntitiesWriteStatus("Runtime type names unavailable", unknownTypeCount);
+    CAEntitiesWriteStatus(
+        "Entities beyond the first 30 without expanded type details",
+        (entityCount > maxRuntimeTypeDetails)
+            ? entityCount - maxRuntimeTypeDetails
+            : 0);
+
     crxutPrintf(_T("\n[CAENTITIES诊断] 阶段 5：遍历完成。"));
     crxutPrintf(_T("\n模型空间实体总数：%d"), entityCount);
     crxutPrintf(_T("\n读取失败数量：%d"), unreadableCount);
-    crxutPrintf(_T("\n本诊断命令仅统计实体数量，不读取实体属性，也不修改图纸。"));
+    crxutPrintf(_T("\n前30个实体中成功读取类型：%d"), runtimeTypeReadCount);
+    crxutPrintf(_T("\n前30个实体中无法识别类型：%d"), unknownTypeCount);
+    crxutPrintf(_T("\n本命令只读取实体运行时类型，不修改图纸。"));
+
+    CString typeDetailsForMessage = entityTypeDetails;
+    if (typeDetailsForMessage.IsEmpty())
+    {
+        typeDetailsForMessage = _T("(当前模型空间没有可显示的实体类型。)");
+    }
 
     CString resultText;
     resultText.Format(
-        _T("执行完成。\n模型空间实体总数：%d\n读取失败数量：%d\n\n本命令仅统计实体数量，没有修改图纸。"),
+        _T("执行完成。\n模型空间实体总数：%d\n读取失败数量：%d"
+           "\n前30个实体中成功读取类型：%d\n前30个实体中无法识别类型：%d"
+           "\n\n实体运行时类型（最多显示前30个）：\n%s"
+           "\n\n本命令仅读取实体运行时类型，没有修改图纸。"),
         entityCount,
-        unreadableCount);
+        unreadableCount,
+        runtimeTypeReadCount,
+        unknownTypeCount,
+        (LPCTSTR)typeDetailsForMessage);
     CAEntitiesShowMessage(resultText);
 }
 // -----------------------------------------------------------------------------
