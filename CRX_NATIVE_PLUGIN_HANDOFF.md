@@ -909,3 +909,11 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 上一版 `crx_free` 候选已在用户机器上确认崩溃于调用内部（日志止于 Before）。
 - 本版必须先 Release|x64 编译，再仅测试一次 CALAYERS。若仍在 Before/After 之间闪退，停止并回收日志；不能继续轮换释放器。
 - CAReadLayerNameById/CAReadLinetypeNameById 的变更仍需后续实体命令验证。
+
+
+### 2026-12-01｜crxutDelString 候选版 Release x64 编译通过
+
+- 用户提供 VS 截图确认：Release|x64，全部重新生成 1 成功、0 失败、0 跳过，耗时 13.736 秒。
+- 本轮产物为 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`。
+- 编译通过仅证明编译/链接成功，不代表释放行为实机正确。
+- 下一步：完全退出 CAXA 2024，重新启动，在空白测试图加载上述新 CRX，只执行一次 CALAYERS。检查是否成功读取13个图层，以及日志是否出现 `Before crxutDelString(layer name)` 和 `After crxutDelString(layer name)`。如闪退立即停止，不重复执行，保留最新日志。
