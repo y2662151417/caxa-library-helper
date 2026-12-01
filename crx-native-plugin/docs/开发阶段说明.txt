@@ -566,3 +566,13 @@ CAXA 助手开发阶段（按顺序实施）
 - 依据官方源码：文件在循环开始前打开；每条记录只有在完成 getRecord、getName/free、读取颜色、打开线型记录、getName/free、读取线宽后才调用 WriteString。因此“空文件”只能证明文件创建成功，不能证明进入/完成任一图层记录处理；崩溃位置仍未确定。
 - 由于官方样例本身也闪退，不能再把问题限定为当前 CAXAHelper 插件的 CString/释放实现。可能位置包括图层表/迭代器、图层名称释放、线型对象打开/名称释放、写入等，必须增加逐阶段持久化日志定位。
 - 下一步：给官方 OperateLayer 的 CRXExportLayer 添加写入到 E:\\CAXA助手\\caxa-library-helper\\OperateLayer_trace.log 的 Win32 文件日志，并在每个 API 调用前后 FlushFileBuffers；只运行一次 GExportLayer。依据最后日志标记确定准确位置，再决定后续处理。不要再直接运行未加日志的官方样例，也不要重试当前 CALAYERS。
+
+
+### 2026-12-01｜已生成官方 OperateLayer 逐阶段诊断源码
+
+- 根据用户已上传的 SDK 原始 `OperateLayer/CrxEntryPoint.cpp`，生成独立诊断替换文件：`OperateLayer_CrxEntryPoint_diagnostic.cpp`（本次对话附件）。不将 CAXA SDK 官方源码副本提交进 GitHub，避免第三方 SDK 源码再分发。
+- 诊断版本保留官方导出流程及关键调用顺序，并在文件打开、workingDatabase、getLayerTable、newIterator、getRecord、图层 getName/CString/free、color、线型对象打开、线型 getName、线型记录 close、CString/free、lineWeight、WriteString、record close、iterator delete、table close 前后写入并 FlushFileBuffers。
+- 特别保留官方样例“线型 getName 后先 close 线型记录，再将 linetypeName 赋值给 CString”的原始顺序，以便日志判断 close 是否使返回指针失效；本轮不擅自修复该可疑顺序。
+- 导出文件路径固定为用户此前选定的 `E:\\CAXA助手\\caxa-library-helper\\layers.txt`；追踪日志为同目录 `OperateLayer_trace.log`。
+- 用户需用附件替换本机 SDK 中 `CRX\\ObjectCRX_Samples\\Chapter04_SymbolTable\\OperateLayer\\CrxEntryPoint.cpp`，只重新生成 OperateLayer 项目，加载新生成的 `E:\\caxacad\\2024\\x64\\Release\\Intermediate\\OperateLayer\\OperateLayer.crx`，只运行一次 GExportLayer，再发送 `OperateLayer_trace.log`。
+- 本诊断文件尚未由用户本机编译；在用户反馈编译成功前，不宣称已编译验证。
