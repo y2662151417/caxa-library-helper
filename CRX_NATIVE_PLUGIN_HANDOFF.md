@@ -996,3 +996,13 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 导出文件路径固定为用户此前选定的 `E:\\CAXA助手\\caxa-library-helper\\layers.txt`；追踪日志为同目录 `OperateLayer_trace.log`。
 - 用户需用附件替换本机 SDK 中 `CRX\\ObjectCRX_Samples\\Chapter04_SymbolTable\\OperateLayer\\CrxEntryPoint.cpp`，只重新生成 OperateLayer 项目，加载新生成的 `E:\\caxacad\\2024\\x64\\Release\\Intermediate\\OperateLayer\\OperateLayer.crx`，只运行一次 GExportLayer，再发送 `OperateLayer_trace.log`。
 - 本诊断文件尚未由用户本机编译；在用户反馈编译成功前，不宣称已编译验证。
+
+
+### 2026-12-01｜官方 OperateLayer 诊断版编译成功
+
+- 用户发现替换文件被 Windows 保存为 `CrxEntryPoint.cpp.cpp`，已在资源管理器中改回 `CrxEntryPoint.cpp`；此前 C1083/E1696 的直接原因是文件名/扩展名错误，不是工程目录或 SDK include 路径。
+- 官方 `OperateLayer` 项目重新生成成功：Release|x64，1 成功、0 失败、0 跳过，耗时约 4.474 秒。
+- 输出路径由 VS 构建日志确认：`E:\\caxacad\\2024\\x64\\Release\\Intermediate\\OperateLayer\\OperateLayer.crx`。
+- 当前生成物是加入 Win32 持久化阶段日志的官方样例诊断版；尚未在 CAXA 实机执行。
+- 下一步：完全退出 CAXA，重新启动；加载上述新生成的官方 OperateLayer.crx（不要加载旧版本），只执行一次 `GExportLayer`。随后读取 `E:\\CAXA助手\\caxa-library-helper\\OperateLayer_trace.log` 完整内容。若 CAXA 闪退，仍读取同一日志；不要重复运行。不要运行 GImportLayer，也不要运行当前主插件 CALAYERS。
+- 诊断输出文件为 `E:\\CAXA助手\\caxa-library-helper\\layers.txt`。
