@@ -1006,3 +1006,31 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 当前生成物是加入 Win32 持久化阶段日志的官方样例诊断版；尚未在 CAXA 实机执行。
 - 下一步：完全退出 CAXA，重新启动；加载上述新生成的官方 OperateLayer.crx（不要加载旧版本），只执行一次 `GExportLayer`。随后读取 `E:\\CAXA助手\\caxa-library-helper\\OperateLayer_trace.log` 完整内容。若 CAXA 闪退，仍读取同一日志；不要重复运行。不要运行 GImportLayer，也不要运行当前主插件 CALAYERS。
 - 诊断输出文件为 `E:\\CAXA助手\\caxa-library-helper\\layers.txt`。
+
+
+### 2026-12-01｜官方 OperateLayer GExportLayer 实机诊断：释放图层名时闪退
+
+- 用户在 CAXA 2024 加载重新生成的官方 SDK `OperateLayer.crx`，执行一次 `GExportLayer` 后，进程仍闪退。
+- 最新日志顺序：
+  ```
+  Before export file Open
+  After export file Open
+  Before workingDatabase
+  After workingDatabase: non-null
+  Before getLayerTable
+  After getLayerTable status: 0
+  Before newIterator
+  After newIterator status: 0
+  Layer 1: before getRecord
+  After getRecord status: 0
+  Before layer getName
+  After layer getName status: 0
+  Before CString assignment from layerName
+  After CString assignment from layerName
+  Before free(layerName)
+  ```
+- 已确认：文件打开、工作数据库获取、图层表获取、迭代器创建、第一条记录读取、getName 调用及 CString 复制均已完成；最后日志停在释放前。当前故障范围高度集中在 `free(layerName)` 释放调用或此前已造成、恰在释放时暴露的堆损坏。
+- 尚不能仅凭日志断言标准 `free()` 本身就是根因；仍需隔离验证 SDK 分配器/CRT 堆是否匹配，以及释放前内存是否已损坏。
+- 下一步采用单次隔离实验：在官方 OperateLayer 诊断源码中，仅暂时跳过 `free(layerName)`（保留 CString 复制；将日志改为 `Free skipped intentionally for allocator isolation`），其他代码完全不变，重新生成 Release|x64，重启 CAXA，加载新生成的 OperateLayer.crx，仅运行一次 GExportLayer。此轮允许该单次测试暂时泄漏一个图层名称缓冲区；进程退出后由操作系统回收。不要循环运行。
+- 结果判断：若跳过释放后能越过图层名称阶段并完成导出，则强烈支持释放函数/分配器不匹配问题；若仍闪退，使用新日志定位下一条调用，说明问题不只在 free。
+- 本轮未改主插件源码、未改 SDK 配置、未提交未经验证的释放函数替换。当前 CALAYERS 主插件仍不得运行。
