@@ -515,3 +515,13 @@ CAXA 助手开发阶段（按顺序实施）
 1. 拉取最新 `feature/crx-native-plugin` 提交并 Release|x64 重新生成。
 2. 在空白测试图只运行一次 CALAYERS。
 3. 查看日志是否出现 `After free(layer name; stack-copy diagnostic)`；闪退则立即停止并发送日志。
+
+
+### 2026-12-01｜栈缓冲区隔离诊断仍在 free() 处闪退
+
+- 用户最新实测：Release|x64 诊断版编译成功；CALAYERS 日志到达 `Layer name copied to stack buffer`、`Before free(layer name; stack-copy diagnostic)` 后直接闪退，没有 After。
+- 本次先复制到固定栈缓冲区，再释放返回指针；仍然在释放调用附近失败，因此 CString 动态分配/赋值不是唯一触发条件，不能继续沿“先构造 CString 导致 free 崩溃”方向推断。
+- 历史对照：跳过释放版本可读取13个图层且不闪退；free、crx_free、crxutDelString 均在释放调用附近闪退。读取阶段（getLayerTable/newIterator/getRecord/getName/复制名称）能正常完成。
+- 官方 OperateLayer 示例确实使用 `getName(CxCHAR*&)` → 赋值给 CString → `free(name)`，其工程 Release 使用 v142、/MD；但当前插件采用相近调用仍崩溃。头文件仅声明接口，未明确所有权，不能单凭示例或函数名断定根因。
+- 下一步停止用户侧重复测试。重新审查当前插件与官方 OperateLayer 示例的完整调用上下文、CRX 入口/模块初始化、目标数据库/对象关闭时序、导入库与实际加载 DLL 版本；在找到明确差异前不再轮换释放函数，也不把泄漏作为最终修复。
+- 当前结论：CALAYERS 的图层读取功能已实测可用（13条/0读取失败，限于跳过释放诊断版）；正常释放路径仍未解决，命令尚未达到可交付状态。
