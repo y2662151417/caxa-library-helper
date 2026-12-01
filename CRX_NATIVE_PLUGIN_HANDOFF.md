@@ -977,3 +977,12 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 最可能原因是当前进程无权在 C:\ 根目录创建 layers.txt，或该文件/路径被占用；当前尚未直接确认具体 Windows 错误码。
 - 下一步：只修改本地 SDK 示例的输出路径，将 `_T("C:\\layers.txt")` 改为仓库目录下可写路径 `_T("E:\\CAXA助手\\caxa-library-helper\\layers.txt")`，重新生成 OperateLayer 项目（不必重建36个示例）；加载新生成的 OperateLayer.crx，再运行 GExportLayer。若成功生成 layers.txt，才说明官方样例走过 getName/free 路径，可用于与当前插件对照。
 - 导入命令中的 `C:\\layers.txt` 也存在同样路径约定，但本轮只测试导出命令；不要运行 GImportLayer。
+
+
+### 2026-12-01｜官方 OperateLayer 实机运行：文件创建成功后 CAXA 闪退
+
+- 用户报告：执行官方 `GExportLayer` 后，鼠标转圈，随后 CAXA 闪退；未见明确错误弹窗。
+- 用户提供的 layers.txt 截图显示文件已存在但内容为空。
+- 依据官方源码：文件在循环开始前打开；每条记录只有在完成 getRecord、getName/free、读取颜色、打开线型记录、getName/free、读取线宽后才调用 WriteString。因此“空文件”只能证明文件创建成功，不能证明进入/完成任一图层记录处理；崩溃位置仍未确定。
+- 由于官方样例本身也闪退，不能再把问题限定为当前 CAXAHelper 插件的 CString/释放实现。可能位置包括图层表/迭代器、图层名称释放、线型对象打开/名称释放、写入等，必须增加逐阶段持久化日志定位。
+- 下一步：给官方 OperateLayer 的 CRXExportLayer 添加写入到 E:\\CAXA助手\\caxa-library-helper\\OperateLayer_trace.log 的 Win32 文件日志，并在每个 API 调用前后 FlushFileBuffers；只运行一次 GExportLayer。依据最后日志标记确定准确位置，再决定后续处理。不要再直接运行未加日志的官方样例，也不要重试当前 CALAYERS。
