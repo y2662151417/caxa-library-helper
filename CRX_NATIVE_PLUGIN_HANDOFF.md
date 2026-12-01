@@ -1034,3 +1034,23 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 下一步采用单次隔离实验：在官方 OperateLayer 诊断源码中，仅暂时跳过 `free(layerName)`（保留 CString 复制；将日志改为 `Free skipped intentionally for allocator isolation`），其他代码完全不变，重新生成 Release|x64，重启 CAXA，加载新生成的 OperateLayer.crx，仅运行一次 GExportLayer。此轮允许该单次测试暂时泄漏一个图层名称缓冲区；进程退出后由操作系统回收。不要循环运行。
 - 结果判断：若跳过释放后能越过图层名称阶段并完成导出，则强烈支持释放函数/分配器不匹配问题；若仍闪退，使用新日志定位下一条调用，说明问题不只在 free。
 - 本轮未改主插件源码、未改 SDK 配置、未提交未经验证的释放函数替换。当前 CALAYERS 主插件仍不得运行。
+
+
+### 2026-12-01｜官方 OperateLayer 第二轮隔离测试：线型名称释放阶段仍闪退
+
+- 用户按上一轮要求仅注释图层名称的 `free(layerName)`，保留名称复制，并运行一次 `GExportLayer`。
+- 新日志确认程序已越过图层名称释放点和颜色读取，且成功打开线型记录、调用线型 `getName()`、关闭线型记录、将名称复制到 CString。
+- 最新日志末尾：
+  ```
+  Before linetype getName
+  After linetype getName status: 0
+  Before linetype record close (name pointer still held)
+  After linetype record close (name pointer still held)
+  Before CString assignment from linetypeName
+  After CString assignment from linetypeName
+  Before free(linetypeName)
+  ```
+- 当前闪退位置收敛至线型名称释放阶段，但尚不能断言仅是释放器不匹配。日志揭示一个额外高风险顺序：线型记录在名称指针仍被持有时先执行 `close()`，随后才复制 `linetypeName`。若名称指针由记录对象拥有，close 后指针可能失效；后续 CString 复制/释放可能造成 use-after-free 或 double-free。
+- 下一步不再盲目注释更多 free，也不运行主插件。请用户在官方 SDK `OperateLayer` 的 `CrxEntryPoint.cpp` 中搜索 `Before linetype record close`，提供该段前后约 25 行代码截图/文本，确认准确的 API 调用顺序与释放语句；随后将诊断代码调整为先把名称复制到 CString/自有缓冲区，再 close 记录，并按 SDK 明确的内存所有权约定处理返回指针。若 SDK 文档/头文件没有说明 getName() 返回内存的所有权，不得猜测使用 free/crx_free/crxutDelString。
+- 本轮实测：跳过 layerName free 后仍闪退，但成功越过该点；linetypeName free 前闪退。没有对 linetypeName free 做任何改动。
+- 当前官方诊断项目可编译；CAXA 实机仍未通过。主插件 CALAYERS 不运行、不改动。
