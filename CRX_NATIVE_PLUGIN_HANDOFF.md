@@ -945,3 +945,25 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 官方 OperateLayer 示例确实使用 `getName(CxCHAR*&)` → 赋值给 CString → `free(name)`，其工程 Release 使用 v142、/MD；但当前插件采用相近调用仍崩溃。头文件仅声明接口，未明确所有权，不能单凭示例或函数名断定根因。
 - 下一步停止用户侧重复测试。重新审查当前插件与官方 OperateLayer 示例的完整调用上下文、CRX 入口/模块初始化、目标数据库/对象关闭时序、导入库与实际加载 DLL 版本；在找到明确差异前不再轮换释放函数，也不把泄漏作为最终修复。
 - 当前结论：CALAYERS 的图层读取功能已实测可用（13条/0读取失败，限于跳过释放诊断版）；正常释放路径仍未解决，命令尚未达到可交付状态。
+
+
+### 2026-12-01｜对照 SDK 官方 OperateLayer 样例后的结论与下一项对照实验
+
+#### 已直接检查 CRX(2).zip 中的官方样例
+- 文件：`ObjectCRX_Samples/Chapter04_SymbolTable/OperateLayer/CrxEntryPoint.cpp`。
+- `CRXExportLayer()` 的图层路径为：`getLayerTable(kForRead)` → `newIterator` → `getRecord(kForRead)` → `getName(layerName)` → `CString = layerName` → `free(layerName)` → 读取 color → `pLayerTblRcd->close()` → iterator 递增 → 最后 delete iterator、close table。
+- 当前 CALAYERS 的核心 API 调用、图层记录关闭及迭代器/表关闭顺序与此样例基本一致。栈缓冲区版仍在 free 调用附近闪退。
+- 官方样例项目 Release|x64 明确使用 v142、MFC Dynamic、`MultiThreadedDLL (/MD)`；当前 CAXAHelper Release|x64 同样使用 v142、MFC Dynamic、`/MD`。因此“工具集或 CRT 配置明显不一致”目前没有证据支持。
+- 官方样例的模块初始化也是 `AC_IMPLEMENT_EXTENSION_MODULE` + DllMain AttachInstance/DetachInstance，与当前 CAXAHelper.cpp 结构基本一致。样例宏 `OPERATELAYER_MODULE` 与当前 `CAXAHELPER_MODULE` 名称不同，但 SDK 头文件搜索未发现它们参与 CRXDB/CRXEDAPI 内存宏定义；不能据此认定原因。
+- SDK 头文件只声明 `getName(CxCHAR*&)`，未写明输出缓冲区的分配/释放契约；样例使用 `free()` 只是代码示例，不能证明该路径在当前 CAXA 2024 安装中运行成功。
+
+#### 当前最合理的下一步（先做对照，不改主插件）
+- 直接构建 SDK 自带的独立 `OperateLayer.vcxproj`，在同一台 CAXA 2024 中加载其 `.crx`，运行官方命令 `GExportLayer`。
+- 若官方样例也在 `free(layerName)` 处闪退：问题落在 SDK 样例/API/当前安装环境这一层，不能再改主插件释放函数。
+- 若官方样例成功：说明同一主机、同一 SDK 下官方释放路径可用，下一步对照两个模块的实际加载 DLL 路径、模块状态和命令调用上下文，定位当前插件特有差异。
+- 官方样例会写入 `C:\\layers.txt`。测试前确认该文件可写；只运行一次。该测试不修改主插件源码。
+
+#### 用户操作入口
+`E:\\caxacad\\2024\\CRX\\ObjectCRX_Samples\\Chapter04_SymbolTable\\OperateLayer\\OperateLayer.vcxproj`
+
+先尝试在 VS 打开该项目，选择 Release|x64 并生成；如果出现找不到 SDK include/lib 路径，不要修改项目，先截图反馈。生成成功后再加载其输出的 OperateLayer.crx 并运行 GExportLayer。
