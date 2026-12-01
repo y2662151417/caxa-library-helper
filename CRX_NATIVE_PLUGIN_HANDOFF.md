@@ -917,3 +917,21 @@ CRX 源码只在独立分支 feature/crx-native-plugin 开发；不得擅自合�
 - 本轮产物为 `crx-native-plugin/build/x64/Release/CAXAHelper.crx`。
 - 编译通过仅证明编译/链接成功，不代表释放行为实机正确。
 - 下一步：完全退出 CAXA 2024，重新启动，在空白测试图加载上述新 CRX，只执行一次 CALAYERS。检查是否成功读取13个图层，以及日志是否出现 `Before crxutDelString(layer name)` 和 `After crxutDelString(layer name)`。如闪退立即停止，不重复执行，保留最新日志。
+
+
+### 2026-12-01｜CALAYERS 释放边界第三次失败；下一轮隔离 CString 堆活动
+
+#### 最新用户日志
+- `getName` 返回 status 0，名称已复制后，日志停在 `Before crxutDelString(layer name)`；没有 After，CAXA 再次直接闪退。
+- 已确认：原版 `free()`、`crx_free()`、`crxutDelString()` 三种释放调用在当前 CALAYERS 流程中均未通过；跳过释放版本通过。不能再把某个释放 API 宣称为已确定的正确释放器。
+
+#### 本轮单变量诊断改动
+- 不再在释放前构造/分配 CString：先将名称复制到固定栈缓冲区 `CxCHAR[1024]`，再执行官方示例所用的 `free(pLayerName)`，释放后才从栈缓冲区构造 CString。
+- 目的：隔离“CString 堆分配/赋值与 SDK 名称缓冲区释放之间的交互”是否导致堆损坏。此前释放操作发生在 `layerName = pLayerName` 之后，可能使 CString 的堆活动与释放错误纠缠；本轮只改变先后/中间复制载体，不把 free 认定为正确。
+- 这仍是诊断版本。若 Before/After 均出现，再观察后续图层读取；若仍在 Before 后闪退，则进一步说明问题不只是 CString 赋值顺序，停止继续更换释放器。
+- 当前 CALAYERS 使用 `free()`，仅因这是官方 OperateLayer 示例实际采用的方式，用于控制变量；若不通过，不能保留为最终方案。
+
+#### 用户下一步
+1. 拉取最新 `feature/crx-native-plugin` 提交并 Release|x64 重新生成。
+2. 在空白测试图只运行一次 CALAYERS。
+3. 查看日志是否出现 `After free(layer name; stack-copy diagnostic)`；闪退则立即停止并发送日志。
