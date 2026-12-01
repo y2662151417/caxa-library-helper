@@ -210,20 +210,29 @@ static void CmdCALayers()
         const CDraft::ErrorStatus nameStatus = pRecord->getName(pLayerName);
         CALayersWriteStatus("layer record getName status", static_cast<int>(nameStatus));
 
-        CString layerName(_T("(无法读取名称)"));
-        if (nameStatus == CDraft::eOk && pLayerName != NULL && pLayerName[0] != 0)
+        // Diagnostic isolation: copy the SDK-returned name into a fixed stack
+        // buffer first, release it before constructing/allocating any CString.
+        // This separates CString heap activity from the SDK buffer release.
+        CxCHAR layerNameBuffer[1024] = { 0 };
+        const bool hasLayerName =
+            nameStatus == CDraft::eOk && pLayerName != NULL && pLayerName[0] != 0;
+        if (hasLayerName)
         {
-            layerName = pLayerName;
+            wcsncpy_s(layerNameBuffer, _countof(layerNameBuffer), pLayerName, _TRUNCATE);
         }
-        CALayersWriteLog("Layer name copied to CString");
+        CALayersWriteLog("Layer name copied to stack buffer");
 
         if (pLayerName != NULL)
         {
-            CALayersWriteLog("Before crxutDelString(layer name)");
-            crxutDelString(pLayerName);
+            CALayersWriteLog("Before free(layer name; stack-copy diagnostic)");
+            free(pLayerName);
             pLayerName = NULL;
-            CALayersWriteLog("After crxutDelString(layer name)");
+            CALayersWriteLog("After free(layer name; stack-copy diagnostic)");
         }
+
+        CString layerName = hasLayerName
+            ? CString(layerNameBuffer)
+            : CString(_T("(无法读取名称)"));
 
         CALayersWriteLog("Before layer color().colorIndex()");
         const int colorIndex = pRecord->color().colorIndex();
